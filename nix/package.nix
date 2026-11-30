@@ -24,6 +24,10 @@
   pkg-config,
   python3,
   src,
+  # DTLN echo cancellation builds TensorFlow Lite 2.14 from source and fetches
+  # its model weights. Set to false to skip both; AEC then reports unavailable
+  # and recording uses the raw microphone. OCR adds no inference engine or model.
+  withAec ? true,
 }:
 let
   hdrCodec = callPackage ./hdr-codec.nix { };
@@ -71,8 +75,12 @@ in hyprlandPlugins.mkHyprlandPlugin {
     "-DBUILD_TESTING=OFF"
     "-DHYPRCAPTURE_USE_SYSTEM_OPENCV=ON"
     "-DHYPRCAPTURE_USE_SYSTEM_ULTRAHDR=ON"
+  ]
+  ++ lib.optionals withAec [
     "-DHYPRCAPTURE_AEC_MODEL_DIR=${aecModels}"
     "-DHYPRCAPTURE_TFLITE_LIBRARY=${aecRuntime}/lib/libtensorflowlite_c.so"
+  ]
+  ++ [
     "-DHYPRCAPTURE_DEFAULT_HELPER_PATH=${builtins.placeholder "out"}/bin/hyprcapture-ui"
     "-DHYPRCAPTURE_TRUSTED_BIN_DIRS=${lib.makeBinPath [ hyprland ffmpeg curl ]}"
   ];

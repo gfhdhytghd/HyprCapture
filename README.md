@@ -240,6 +240,14 @@ You can also build it directly:
 nix build github:gfhdhytghd/HyprCapture
 ```
 
+The largest build dependency is the optional [DTLN echo canceller](#recording-sound): Nix compiles TensorFlow Lite 2.14.0 from source and fetches its model weights. OCR adds no inference engine or model to the build; it calls an external engine at runtime. To skip echo cancellation, override the package:
+
+```nix
+inputs.hyprcapture.packages.${pkgs.stdenv.hostPlatform.system}.hyprcapture.override { withAec = false; }
+```
+
+Without it, echo cancellation reports unavailable and recordings use the unprocessed microphone. Also set `record_audio_echo_cancellation = 0` so automatic mode does not download the model weights into your user data directory.
+
 ### Helper install path
 
 The `hyprpm` manifest installs the helper automatically:
