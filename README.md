@@ -240,13 +240,24 @@ You can also build it directly:
 nix build github:gfhdhytghd/HyprCapture
 ```
 
-The largest build dependency is the optional [DTLN echo canceller](#recording-sound): Nix compiles TensorFlow Lite 2.14.0 from source and fetches its model weights. OCR adds no inference engine or model to the build; it calls an external engine at runtime. To skip echo cancellation, override the package:
+### Enable microphone echo cancellation on NixOS
+
+The default Nix package omits the runtime and model weights for DTLN acoustic echo cancellation (AEC). Enabling it builds TensorFlow Lite 2.14.0 from source and fetches the DTLN model weights. OCR uses a separate external engine at runtime.
+
+To enable AEC, override the plugin package in your Home Manager configuration:
 
 ```nix
-inputs.hyprcapture.packages.${pkgs.stdenv.hostPlatform.system}.hyprcapture.override { withAec = false; }
+{ inputs, pkgs, ... }:
+{
+  wayland.windowManager.hyprland.plugins = [
+    (inputs.hyprcapture.packages.${pkgs.stdenv.hostPlatform.system}.hyprcapture.override {
+      withAec = true;
+    })
+  ];
+}
 ```
 
-Without it, echo cancellation reports unavailable and recordings use the unprocessed microphone. Also set `record_audio_echo_cancellation = 0` so automatic mode does not download the model weights into your user data directory.
+Apply your Home Manager configuration and restart your Hyprland session. In HyprCapture's [recording settings](#recording-sound), use `record_audio_echo_cancellation = -1` for automatic mode or `1` to request AEC whenever it is available. Use `0` to keep it off at runtime, including preventing automatic model downloads.
 
 ### Helper install path
 

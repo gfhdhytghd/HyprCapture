@@ -27,7 +27,7 @@
   # DTLN echo cancellation builds TensorFlow Lite 2.14 from source and fetches
   # its model weights. Set to false to skip both; AEC then reports unavailable
   # and recording uses the raw microphone. OCR adds no inference engine or model.
-  withAec ? true,
+  withAec ? false,
 }:
 let
   hdrCodec = callPackage ./hdr-codec.nix { };
