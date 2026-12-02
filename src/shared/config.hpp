@@ -54,6 +54,7 @@ struct CaptureDefaults {
     bool             allowQuick = false;
     bool             confirmBeforeCapture = false;
     bool             fushionMode = true;
+    bool             selectionGuides = true;
     bool             captureFullscreenClientsAsMonitor = false;
     bool             dynamicWindowMetadata = true;
     bool             windowWheelScroll = true;

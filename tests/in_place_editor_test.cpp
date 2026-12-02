@@ -2079,6 +2079,41 @@ class InPlaceEditorTest final : public QObject {
         QVERIFY2(brightness > 70, "Stage outline still uses the native window radius");
     }
 
+    void selectionGuidesFollowPointerAcrossMonitor_data() {
+        QTest::addColumn<bool>("enabled");
+        QTest::newRow("enabled") << true;
+        QTest::newRow("disabled") << false;
+    }
+    void selectionGuidesFollowPointerAcrossMonitor() {
+        QFETCH(bool, enabled);
+        hyprcapture::CaptureDefaults defaults;
+        defaults.mode = hyprcapture::CaptureMode::Region;
+        defaults.fushionMode = false;
+        defaults.selectionGuides = enabled;
+        CaptureOverlay overlay(defaults, false, false, false, sessionJson(defaults, false));
+        overlay.show(); QTest::qWait(30);
+        const QPoint pointer(310, 270);
+        QTest::mouseMove(&overlay, pointer);
+        QTest::qWait(30);
+        const auto image = overlay.grab().toImage();
+        const auto ratio = image.devicePixelRatio();
+        const auto brightness = [&](const QPoint& point) {
+            return image.pixelColor(qRound(point.x() * ratio), qRound(point.y() * ratio)).lightness();
+        };
+        // Probe both lines near the monitor edges, away from the pointer and the toolbar.
+        const std::pair<QPoint, QPoint> probes[] = {
+            {QPoint(3, pointer.y()), QPoint(3, pointer.y() + 12)},
+            {QPoint(kLogicalWidth - 4, pointer.y()), QPoint(kLogicalWidth - 4, pointer.y() + 12)},
+            {QPoint(pointer.x(), 3), QPoint(pointer.x() + 12, 3)},
+        };
+        for (const auto& [onLine, offLine] : probes) {
+            if (enabled)
+                QVERIFY2(brightness(onLine) > brightness(offLine) + 60, "guide line missing at the monitor edge");
+            else
+                QCOMPARE(brightness(onLine), brightness(offLine));
+        }
+    }
+
     void windowHighlightUsesSelectionGeometry_data() {
         QTest::addColumn<QString>("preview");
         QTest::addColumn<bool>("fusion");

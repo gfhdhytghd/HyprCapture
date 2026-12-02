@@ -173,6 +173,7 @@ void registerConfigValues() {
     addBoolConfig("confirm_before_capture", "Require explicit confirmation after target selection for normal open captures", false);
     addBoolConfig("fusion_mode", "Fuse region and window interactions in one overlay", true);
     addBoolConfig("fushion_mode", "Legacy alias for fusion_mode", false);
+    addBoolConfig("selection_guides", "Draw crosshair guide lines across the monitor while selecting a region", true);
     addBoolConfig("capture_fullscreen_clients_as_monitor", "Capture a fullscreen client as its whole monitor in window and fusion modes", false);
     addBoolConfig("dynamic_window_metadata", "Use capture-aware window metadata in screenshot filename templates", true);
     addBoolConfig("window_wheel_scroll", "Enable wheel-based window selection", true);
@@ -273,6 +274,7 @@ hyprcapture::CaptureDefaults readDefaults() {
     defaults.allowQuick = configBool("allow_quick", defaults.allowQuick);
     defaults.confirmBeforeCapture = configBool("confirm_before_capture", defaults.confirmBeforeCapture);
     defaults.fushionMode = configBool("fusion_mode", defaults.fushionMode) || configBool("fushion_mode", false);
+    defaults.selectionGuides = configBool("selection_guides", defaults.selectionGuides);
     defaults.captureFullscreenClientsAsMonitor =
         configBool("capture_fullscreen_clients_as_monitor", defaults.captureFullscreenClientsAsMonitor);
     defaults.dynamicWindowMetadata = configBool("dynamic_window_metadata", defaults.dynamicWindowMetadata);

@@ -596,6 +596,7 @@ hl.config({
             allow_quick = false,
             confirm_before_capture = false,
             fusion_mode = true,
+            selection_guides = true,
             capture_fullscreen_clients_as_monitor = false,
             dynamic_window_metadata = true,
             window_wheel_scroll = true,
@@ -722,6 +723,7 @@ remain subject to `window_background`; no margin is added around its content.
 | `confirm_before_capture` | bool | `false` | For `hl.plugin.hyprcapture.open()`, require an explicit confirmation after choosing a fullscreen, region, or window target. Region targets can be moved or resized; window targets can be switched before confirming. `quick()` and direct `record()` calls keep their existing no-extra-confirmation behavior. |
 | `fusion_mode` | bool | `true` | Fuse region and window interactions in one overlay: drag anywhere, including from the desktop background, to capture a region; single-click a window to capture that window; or single-click the background to capture the clicked monitor. The toolbar keeps the fullscreen action and configuration controls; fullscreen multi-monitor scope is shown only when multiple monitors are present. |
 | `fushion_mode` | bool | `false` | Legacy compatibility alias for `fusion_mode`. New configs should use `fusion_mode`. |
+| `selection_guides` | bool | `true` | While selecting a region, draw a horizontal and a vertical guide line through the pointer that extend to the edges of the monitor, to help line up the selection with non-rectangular content. Guides show in region mode before and during a drag, and while dragging a region in fusion mode or resizing it during confirmation. Set to `false` to hide them. |
 | `capture_fullscreen_clients_as_monitor` | bool | `false` | In window and fusion modes, capture the fullscreen client's entire monitor instead of the isolated client. Disabled by default for compatibility. |
 | `dynamic_window_metadata` | bool | `true` | Resolve `{window_class}` and `{window_title}` from the final screenshot mode. Region captures use `region`; window captures use the selected window; fullscreen captures use the only window in the captured workspace scope, or `fullscreen` when there are zero or multiple windows. Set to `false` to restore the focused-window fallback. |
 | `window_wheel_scroll` | bool | `true` | Enable mouse-wheel and touchpad-scroll window cycling in window and fusion modes. Set to `false` to leave wheel events unused by window selection. |
