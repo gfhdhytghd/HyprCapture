@@ -919,6 +919,7 @@ int main(int argc, char** argv) {
         {"pin-consume-source", "Consume a validated private runtime image after loading a pin."},
         {"pin-ready-socket", "Private socket for acknowledging a desktop pin launch.", "path"},
         {{"fushion-mode", "fusion-mode"}, "Enable fushion toolbar behavior.", "0|1", "0"},
+        {"selection-guides", "Draw crosshair guide lines across the monitor while selecting a region.", "0|1", "1"},
         {"capture-fullscreen-clients-as-monitor", "Capture fullscreen clients as their monitor in window/fusion mode.", "0|1", "0"},
         {"dynamic-window-metadata", "Use capture-aware window metadata in screenshot filename templates.", "0|1", "1"},
         {"window-wheel-scroll", "Enable wheel-based window selection.", "0|1", "1"},
@@ -1143,6 +1144,7 @@ int main(int argc, char** argv) {
     defaults.inPlaceEditToolbar = flagValue(parser, "in-place-edit-toolbar", defaults.inPlaceEditToolbar);
     defaults.language = parser.value("language").toStdString();
     defaults.fushionMode = flagValue(parser, "fushion-mode", defaults.fushionMode);
+    defaults.selectionGuides = flagValue(parser, "selection-guides", defaults.selectionGuides);
     defaults.captureFullscreenClientsAsMonitor =
         flagValue(parser, "capture-fullscreen-clients-as-monitor", defaults.captureFullscreenClientsAsMonitor);
     defaults.dynamicWindowMetadata = flagValue(parser, "dynamic-window-metadata", defaults.dynamicWindowMetadata);

@@ -87,6 +87,7 @@ Json defaultsJson(const CaptureDefaults& defaults) {
         {"rememberSettings", defaults.rememberSettings},
         {"confirmBeforeCapture", defaults.confirmBeforeCapture},
         {"fushionMode", defaults.fushionMode},
+        {"selectionGuides", defaults.selectionGuides},
         {"captureFullscreenClientsAsMonitor", defaults.captureFullscreenClientsAsMonitor},
         {"dynamicWindowMetadata", defaults.dynamicWindowMetadata},
         {"windowWheelScroll", defaults.windowWheelScroll},
@@ -329,6 +330,7 @@ bool parseDefaults(const Json& obj, CaptureDefaults& defaults) {
         boolValue(obj, "allowQuick", defaults.allowQuick, false) && boolValue(obj, "confirmBeforeCapture", defaults.confirmBeforeCapture, false) &&
         boolValue(obj, "rememberSettings", defaults.rememberSettings, false) &&
         boolValue(obj, "fushionMode", defaults.fushionMode, false) &&
+        boolValue(obj, "selectionGuides", defaults.selectionGuides, false) &&
         boolValue(obj, "captureFullscreenClientsAsMonitor", defaults.captureFullscreenClientsAsMonitor, false) &&
         stringValue(obj, "fullscreenPreviewRounding", defaults.fullscreenPreviewRounding, MAX_METADATA_STRING_BYTES, false) &&
         stringValue(obj, "saveDir", defaults.saveDir, MAX_PATH_BYTES, false) &&

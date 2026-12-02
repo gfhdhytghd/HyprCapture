@@ -13,6 +13,7 @@
 #include <QPoint>
 #include <QPointF>
 #include <QRect>
+#include <QRegion>
 #include <QString>
 #include <functional>
 #include <chrono>
@@ -77,6 +78,7 @@ class CaptureOverlay final : public QMainWindow, public hyprcapture::ui::Session
   protected:
     bool event(QEvent* event) override;
     void enterEvent(QEnterEvent* event) override;
+    void leaveEvent(QEvent* event) override;
     void showEvent(QShowEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -236,6 +238,9 @@ class CaptureOverlay final : public QMainWindow, public hyprcapture::ui::Session
     QRect localScreenRectAt(const QPoint& localPos) const;
     QRect selectionPaintBounds() const;
     void updateSelectionPaint();
+    bool selectionGuidesVisible() const;
+    QRegion selectionGuidePaintRegion() const;
+    void rememberGuidePoint(const QPointF& localPosition);
     QPoint clampedToRect(const QPoint& point, const QRect& bounds) const;
     QRect globalToLocalRect(const QRect& rect) const;
     QRect localToDesktopLogicalRect(const QRect& rect) const;
@@ -334,6 +339,9 @@ class CaptureOverlay final : public QMainWindow, public hyprcapture::ui::Session
     bool                      m_firstPaintPending = true;
     bool                      m_firstVisiblePaintPending = true;
     QRect                     m_paintedSelectionBounds;
+    QRegion                   m_paintedGuideRegion;
+    // Local pointer position for selection guides; empty while the pointer is outside this overlay.
+    std::optional<QPoint>     m_guidePoint;
     bool                      m_firstUpdatePending = true;
     // A mapped overlay must already contain the frozen desktop, not a transparent warm-up frame.
     double                    m_overlayOpacity = 1.0;
