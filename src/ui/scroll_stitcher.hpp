@@ -120,6 +120,7 @@ private:
   Limits m_limits;
   QImage m_initial, m_previous, m_originalInitial, m_originalPrevious, m_hdrInitial;
   ScrollLayout m_layout;
+  mutable std::array<QImage, 2> m_previews;
   std::vector<Strip> m_strips, m_originalStrips, m_hdrStrips;
   std::vector<ColumnMotion> m_columns;
   std::vector<ColumnMotion> m_rows;

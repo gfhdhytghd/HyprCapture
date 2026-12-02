@@ -2321,11 +2321,10 @@ RgbaReadback renderMonitorReadback(const PHLMONITOR& monitor,
         return {};
 
     auto framebuffer = persistent ? *persistent : SP<CFramebuffer>{};
-    if(!framebuffer || framebuffer->m_size != Vector2D(width,height))
-        framebuffer = createFramebuffer("hyprcapture-monitor", width, height, monitor->m_output->state->state().drmFormat);
-    if(persistent) *persistent=framebuffer;
-    if (!framebuffer)
+    if (!ensureFramebuffer(framebuffer, "hyprcapture-monitor", width, height, monitor->m_output->state->state().drmFormat))
         return {};
+    if (persistent)
+        *persistent = framebuffer;
 
     CaptureColorScope captureColor(monitor);
     const bool previousBlockFeedback = renderContext().m_blockSurfaceFeedback;
@@ -3149,6 +3148,23 @@ void blitScaledRgba(const RgbaReadback& source,
         targetPartHeight <= 0)
         return;
 
+    if (source.width == targetPartWidth && source.height == targetPartHeight) {
+        const auto left = std::max<int64_t>(0, targetX);
+        const auto right = std::min<int64_t>(targetWidth, int64_t(targetX) + targetPartWidth);
+        const auto top = std::max<int64_t>(0, targetY);
+        const auto bottom = std::min<int64_t>(targetHeight, int64_t(targetY) + targetPartHeight);
+        if (left >= right || top >= bottom)
+            return;
+
+        const auto rowBytes = static_cast<std::size_t>(right - left) * RGBA_BYTES_PER_PIXEL;
+        for (auto y = top; y < bottom; ++y) {
+            const auto src = (static_cast<std::size_t>(y - targetY) * source.width + (left - targetX)) * RGBA_BYTES_PER_PIXEL;
+            const auto dst = (static_cast<std::size_t>(y) * targetWidth + left) * RGBA_BYTES_PER_PIXEL;
+            std::memcpy(target.data() + dst, source.pixels.data() + src, rowBytes);
+        }
+        return;
+    }
+
     for (int y = 0; y < targetPartHeight; ++y) {
         const int dstY = targetY + y;
         if (dstY < 0 || dstY >= targetHeight)
@@ -3767,6 +3783,8 @@ PHLWINDOW findWindowByAddress(const std::string& address) {
     return {};
 }
 
+std::unordered_map<MONITORID, SP<CFramebuffer>> g_regionRecordingFramebuffers;
+
 std::optional<RecordingFrame> captureDesktopRegionRecordingFrame(const Rect& targetGeometry, bool includeCursor) {
     if (!g_pCompositor || !g_pHyprRenderer || targetGeometry.width <= 0.0 || targetGeometry.height <= 0.0)
         return std::nullopt;
@@ -3812,12 +3830,13 @@ std::optional<RecordingFrame> captureDesktopRegionRecordingFrame(const Rect& tar
         const int cropHeight = positiveRoundedIntFromDouble(logicalPart.height * monitorScale);
         RgbaReadback readback;
         const int    transform = std::clamp(static_cast<int>(monitor->m_transform), 0, 7);
+        auto& framebuffer = g_regionRecordingFramebuffers[monitor->m_id];
         if (transform == 0) {
-            readback = renderMonitorReadback(monitor, now, cropX, cropY, cropWidth, cropHeight, nullptr, nullptr, false, includeCursor);
+            readback = renderMonitorReadback(monitor, now, cropX, cropY, cropWidth, cropHeight, nullptr, &framebuffer, false, includeCursor);
         } else {
             const int monitorPixelWidth = positiveRoundedIntFromDouble(monitor->m_pixelSize.x);
             const int monitorPixelHeight = positiveRoundedIntFromDouble(monitor->m_pixelSize.y);
-            readback = renderMonitorReadback(monitor, now, 0, 0, monitorPixelWidth, monitorPixelHeight, nullptr, nullptr, false, includeCursor);
+            readback = renderMonitorReadback(monitor, now, 0, 0, monitorPixelWidth, monitorPixelHeight, nullptr, &framebuffer, false, includeCursor);
             readback = normalizeMonitorReadbackToLogicalOrientation(std::move(readback), transform);
             readback = cropReadbackToBounds(readback, PixelBounds{.x = cropX, .y = cropY, .width = cropWidth, .height = cropHeight});
         }
@@ -5006,6 +5025,7 @@ void resetRecordingCaptureState() {
     if (g_pHyprOpenGL)
         g_pHyprOpenGL->makeEGLCurrent();
     resetAsyncPboReadback(g_windowRecordingPboReadback);
+    g_regionRecordingFramebuffers.clear();
     g_realBackgroundRecordingCache.reset();
 }
 
@@ -5081,6 +5101,7 @@ void shutdownArtifactCapture() {
     g_sdrResolveVao = 0;
     resetAsyncPboReadback(g_windowRecordingPboReadback);
     resetWindowStreamPboReadback();
+    g_regionRecordingFramebuffers.clear();
     g_realBackgroundRecordingCache.reset();
     shutdownRealBackgroundHooks();
 }

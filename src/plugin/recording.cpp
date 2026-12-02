@@ -1497,6 +1497,7 @@ LaunchResult stopRecordingInternal(const std::string& reason, bool drain) {
     if (recording->timer && g_pEventLoopManager)
         g_pEventLoopManager->removeTimer(recording->timer);
     recording->timer.reset();
+    resetRecordingCaptureState();
     if (recording->encoder && drain && g_pEventLoopManager) {
         const auto count = std::max<std::int64_t>(1, (Time::steadyNow() - recording->startedAt) / recording->interval);
         if (recording->encoder->timestamped())
@@ -1794,6 +1795,7 @@ LaunchResult startCompositorRecording(RecordingRequest request) {
     auto firstFrameAt = Time::steadyNow();
     resetRecordingCaptureState();
     auto firstFrame = captureRecordingFrame(frameRequest);
+    resetRecordingCaptureState(); // Discard resources and PBO samples from the dimension probe.
     if (!firstFrame || !makeEvenFrame(*firstFrame))
         return {.success = false, .error = "failed to capture first recording frame"};
 
@@ -1838,11 +1840,12 @@ LaunchResult startCompositorRecording(RecordingRequest request) {
     const int height = firstFrame->height;
     // The earlier frame only established encoder dimensions. Start the media
     // clock after encoder probing/spawn so startup work cannot shift sound.
-    resetRecordingCaptureState(); // Discard PBO samples from pre-encoder dimension probing.
     firstFrame = captureRecordingFrame(frameRequest);
     if (!firstFrame || !makeEvenFrame(*firstFrame) ||
-        !fitFrameIntoCanvasNearest(*firstFrame, width, height, recordingCanvasFill(frameRequest.defaults.windowBackground)))
+        !fitFrameIntoCanvasNearest(*firstFrame, width, height, recordingCanvasFill(frameRequest.defaults.windowBackground))) {
+        resetRecordingCaptureState();
         return {.success = false, .error = "failed to capture initial recording frame"};
+    }
     g_audioFirstFrameUs = firstFrame->captureMonotonicUs;
     firstFrameAt = Time::steadyNow() - std::chrono::microseconds(audio::monotonicUs() - g_audioFirstFrameUs);
     encoder->enqueue(std::move(*firstFrame));
