@@ -139,9 +139,20 @@ int main(int argc, char **argv) {
         loading.append(firstSdr,firstRaw,floatPlane(firstRaw));
         auto [blankSdr,blankRaw]=frame(120,false);
         require(loading.append(blankSdr,blankRaw,floatPlane(blankRaw)).status==Status::Appended,"scroll into lazy placeholder");
+        const QSize previewBounds(240, 320);
+        const auto blankPreview = loading.preview(previewBounds);
+        const auto blankHdrPreview = loading.preview(previewBounds, true);
+        require(loading.append(blankSdr,blankRaw,floatPlane(blankRaw)).status == Status::Unchanged,
+                "stationary placeholder keeps the document position");
+        require(loading.preview(previewBounds).cacheKey() == blankPreview.cacheKey() &&
+                loading.preview(previewBounds, true).cacheKey() == blankHdrPreview.cacheKey(),
+                "stationary frames reuse both preview planes");
         auto [loadedSdr,loadedRaw]=frame(120,true);
         const auto loaded=loading.append(loadedSdr,loadedRaw,floatPlane(loadedRaw));
         require(loaded.status==Status::Unchanged && loading.layout().viewportY==120,"loading keeps document position");
+        require(loading.preview(previewBounds).cacheKey() != blankPreview.cacheKey() &&
+                loading.preview(previewBounds, true).cacheKey() != blankHdrPreview.cacheKey(),
+                "late content refreshes both preview planes at the same position");
         pixelsNear(loading.originalImage().copy(16,380,380,128),loadedRaw.copy(16,260,380,128),"late content repairs retained blank");
         require(loading.hdrImage().copy(16,380,380,128)==floatPlane(loadedRaw).copy(16,260,380,128),"late content repairs HDR blank");
     }
