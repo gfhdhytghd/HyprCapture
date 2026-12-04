@@ -1740,8 +1740,8 @@ ScrollStitcher::Result ScrollStitcher::appendPixels(const QImage &source, const 
     // position. Require unchanged native page anchors; never infer position
     // from the loading rectangle itself or from forwarded input.
     bool filledBlank=false;
-    const auto oldPixels=gray(registrationPrevious.copy(content));
-    const auto newPixels=gray(registrationCurrent.copy(content));
+    const auto oldPixels=crop(previous, content);
+    const auto newPixels=crop(current, content);
     for (int y=0;y+32<=oldPixels.rows && !filledBlank;y+=32)
       for (int x=0;x+64<=oldPixels.cols && !filledBlank;x+=64) {
         cv::Scalar mean,oldDev,newDev;
@@ -1768,6 +1768,7 @@ ScrollStitcher::Result ScrollStitcher::appendPixels(const QImage &source, const 
       refresh(m_strips,frame);refresh(m_originalStrips,original);refresh(m_hdrStrips,hdr);
       cleanMarginFloats();
       m_previous=frame;m_originalPrevious=original;
+      m_previews = {};
       Result result{Status::Unchanged,0,0,alignment.confidence,"loaded-blank-refresh"};
       result.priorUsed=usedPrior || alignment.priorUsed;return result;
     }
@@ -1793,8 +1794,9 @@ ScrollStitcher::Result ScrollStitcher::appendPixels(const QImage &source, const 
     if (!alignment.found && !alignment.ambiguous)
       alignment = match(history, visible, false, historyPrior);
     bool consensus = false;
-    const auto visibleFrame = registrationCurrent.copy(content);
+    QImage visibleFrame;
     if (!alignment.found && !alignment.ambiguous) {
+      visibleFrame = registrationCurrent.copy(content);
       alignment = matchConsensus(body, visibleFrame, visibleFrame.rect(), true, historyPrior);
       consensus = alignment.found;
     }
@@ -1804,6 +1806,8 @@ ScrollStitcher::Result ScrollStitcher::appendPixels(const QImage &source, const 
     if (position + m_topOcclusion < m_layout.minimumY || position > m_layout.maximumY)
       alignment.found = false;
     if (alignment.found && !consensus) {
+      if (visibleFrame.isNull())
+        visibleFrame = registrationCurrent.copy(content);
       const auto retained = body.copy(0, alignment.position,
                                       content.width(), content.height());
       if (!verifyOriginalPixels(retained, visibleFrame, visibleFrame.rect(), 0, foreground))
@@ -2084,6 +2088,7 @@ ScrollStitcher::Result ScrollStitcher::appendPixels(const QImage &source, const 
         object.image[plane]=planes[plane].copy(object.rect);
   }
   cleanMarginFloats();
+  m_previews = {};
   const int delta = position - m_layout.viewportY;
   m_layout.minimumY = minY;
   m_layout.maximumY = maxY;
@@ -2278,14 +2283,19 @@ QImage ScrollStitcher::preview(const QSize &bounds, bool hdr) const {
   if (empty())
     return {};
   if (hdr && m_hdrInitial.isNull()) return {};
-  QImage result(size().scaled(bounds, Qt::KeepAspectRatio),
-                hdr ? QImage::Format_RGBA16FPx4_Premultiplied : QImage::Format_ARGB32);
+  const auto previewSize = size().scaled(bounds, Qt::KeepAspectRatio);
+  auto &cached = m_previews[hdr ? 1 : 0];
+  if (!cached.isNull() && cached.size() == previewSize)
+    return cached;
+  QImage result(previewSize, hdr ? QImage::Format_RGBA16FPx4_Premultiplied : QImage::Format_ARGB32);
   result.fill(Qt::transparent);
   QPainter p(&result);
   p.setRenderHint(QPainter::SmoothPixmapTransform);
   p.scale(qreal(result.width()) / size().width(),
           qreal(result.height()) / size().height());
   paint(p, hdr ? 2 : 0);
+  p.end();
+  cached = result;
   return result;
 }
 } // namespace hyprcapture::ui

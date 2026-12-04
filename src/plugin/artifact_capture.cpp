@@ -3155,6 +3155,23 @@ void blitScaledRgba(const RgbaReadback& source,
         targetPartHeight <= 0)
         return;
 
+    if (source.width == targetPartWidth && source.height == targetPartHeight) {
+        const auto left = std::max<int64_t>(0, targetX);
+        const auto right = std::min<int64_t>(targetWidth, int64_t(targetX) + targetPartWidth);
+        const auto top = std::max<int64_t>(0, targetY);
+        const auto bottom = std::min<int64_t>(targetHeight, int64_t(targetY) + targetPartHeight);
+        if (left >= right || top >= bottom)
+            return;
+
+        const auto rowBytes = static_cast<std::size_t>(right - left) * RGBA_BYTES_PER_PIXEL;
+        for (auto y = top; y < bottom; ++y) {
+            const auto src = (static_cast<std::size_t>(y - targetY) * source.width + (left - targetX)) * RGBA_BYTES_PER_PIXEL;
+            const auto dst = (static_cast<std::size_t>(y) * targetWidth + left) * RGBA_BYTES_PER_PIXEL;
+            std::memcpy(target.data() + dst, source.pixels.data() + src, rowBytes);
+        }
+        return;
+    }
+
     for (int y = 0; y < targetPartHeight; ++y) {
         const int dstY = targetY + y;
         if (dstY < 0 || dstY >= targetHeight)
@@ -5091,6 +5108,7 @@ void shutdownArtifactCapture() {
     g_sdrResolveVao = 0;
     resetAsyncPboReadback(g_windowRecordingPboReadback);
     resetWindowStreamPboReadback();
+    g_regionRecordingFramebuffers.clear();
     g_realBackgroundRecordingCache.reset();
     shutdownRealBackgroundHooks();
 }

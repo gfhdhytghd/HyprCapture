@@ -1928,11 +1928,12 @@ LaunchResult beginCompositorEncoding(const RecordingRequest& request, RecordingF
 
     // The earlier frame only established encoder dimensions. Start the media
     // clock after encoder probing/spawn so startup work cannot shift sound.
-    resetRecordingCaptureState(); // Discard PBO samples from pre-encoder dimension probing.
     auto firstFrame = captureRecordingFrame(frameRequest);
     if (!firstFrame || !makeEvenFrame(*firstFrame) ||
-        !fitFrameIntoCanvasNearest(*firstFrame, width, height, recordingCanvasFill(frameRequest.defaults.windowBackground)))
+        !fitFrameIntoCanvasNearest(*firstFrame, width, height, recordingCanvasFill(frameRequest.defaults.windowBackground))) {
+        resetRecordingCaptureState();
         return {.success = false, .error = "failed to capture initial recording frame"};
+    }
     g_audioFirstFrameUs = firstFrame->captureMonotonicUs;
     const auto firstFrameAt = Time::steadyNow() - std::chrono::microseconds(audio::monotonicUs() - g_audioFirstFrameUs);
     encoder->enqueue(std::move(*firstFrame));
@@ -1994,6 +1995,7 @@ LaunchResult startCompositorRecording(RecordingRequest request, bool allowGsrFal
 
     resetRecordingCaptureState();
     const auto firstFrame = captureRecordingFrame(frameRequest);
+    resetRecordingCaptureState(); // Discard resources and PBO samples from the dimension probe.
     if (!firstFrame)
         return {.success = false, .error = "failed to capture first recording frame"};
     // makeEvenFrame() trims odd dimensions and rejects empty canvases.

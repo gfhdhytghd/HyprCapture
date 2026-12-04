@@ -75,7 +75,7 @@ private:
   void readFrames();
   void command(const QJsonObject &object);
   void readControl();
-  void work(std::stop_token stop);
+  void work(std::stop_token stop, bool renderHdrPreview);
   void motion(double delta);
   void restoreAnnotationsIfReady();
   void present(QImage frame, QRect geometry, QImage preview, QImage hdrPreview,

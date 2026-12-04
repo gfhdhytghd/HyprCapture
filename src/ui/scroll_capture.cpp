@@ -232,7 +232,7 @@ void ScrollCaptureController::start() {
     cancel();
     return;
   }
-  m_worker = std::jthread([this](std::stop_token token) { work(token); });
+  m_worker = std::jthread([this, hdrPreview = m_hdrPreviewEnabled](std::stop_token token) { work(token, hdrPreview); });
   m_requestPath = m_exchange->filePath("start.json");
   const QJsonObject request{
       {"version", 1},
@@ -488,7 +488,7 @@ void ScrollCaptureController::restoreAnnotationsIfReady() {
   m_animation->start();
   m_editor->toolbarWidget()->show();
 }
-void ScrollCaptureController::work(std::stop_token stopToken) {
+void ScrollCaptureController::work(std::stop_token stopToken, bool renderHdrPreview) {
   cv::setNumThreads(1);
   cv::ocl::setUseOpenCL(false);
   ScrollStitcher::Limits limits;
@@ -559,7 +559,8 @@ void ScrollCaptureController::work(std::stop_token stopToken) {
       {
         ScopedUiTiming previewTiming(QStringLiteral("scroll.previews seq=%1").arg(frame->sequence));
         preview = stitcher.preview({thumbnail::kThumbnailMaxWidth * 4, thumbnail::kThumbnailMaxHeight * 4});
-        hdrPreview = stitcher.preview({thumbnail::kThumbnailMaxWidth * 4, thumbnail::kThumbnailMaxHeight * 4}, true);
+        if (renderHdrPreview)
+          hdrPreview = stitcher.preview({thumbnail::kThumbnailMaxWidth * 4, thumbnail::kThumbnailMaxHeight * 4}, true);
       }
       traceTiming(QStringLiteral("scroll.present_queued seq=%1").arg(frame->sequence));
       const auto layout = stitcher.layout();
@@ -575,7 +576,6 @@ void ScrollCaptureController::work(std::stop_token stopToken) {
     if (final) {
       auto image = stitcher.image();
       const auto original = m_windowAddress.isEmpty() ? QImage{} : stitcher.originalImage();
-      const auto hdrPreview = stitcher.preview({thumbnail::kThumbnailMaxWidth * 4, thumbnail::kThumbnailMaxHeight * 4}, true);
       const auto layout = stitcher.layout();
       const auto hdr = stitcher.hdrImage();
       QMetaObject::invokeMethod(
