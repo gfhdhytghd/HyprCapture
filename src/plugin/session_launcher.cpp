@@ -416,6 +416,8 @@ LaunchResult launchHelper(const LaunchRequest& request) {
     args.push_back(boolArg(request.defaults.confirmBeforeCapture));
     args.push_back("--fushion-mode");
     args.push_back(boolArg(request.defaults.fushionMode));
+    args.push_back("--selection-guides");
+    args.push_back(boolArg(request.defaults.selectionGuides));
     args.push_back("--capture-fullscreen-clients-as-monitor");
     args.push_back(boolArg(request.defaults.captureFullscreenClientsAsMonitor));
     args.push_back("--dynamic-window-metadata");
