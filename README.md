@@ -1,7 +1,7 @@
 # HyprCapture
 
 > [!IMPORTANT]
-> This is the `hyprland-master` branch for Hyprland's development `main` (`hyprwm/Hyprland`); `flake.lock` pins the adapted commit (`250940bc9dee`).
+> This is the `hyprland-master` branch for Hyprland's development `main` (`hyprwm/Hyprland`); `flake.lock` pins the adapted commit (`6cea1c900016`).
 > Use HyprCapture's `master` branch with the latest official Hyprland release for the stable setup.
 > The compositor and plugin must come from the same Hyprland revision; the plugin refuses to load when its headers do not match the running compositor.
 
@@ -208,7 +208,7 @@ The example below pins the supported Hyprland development revision. Add HyprCapt
 ```nix
 {
   inputs = {
-    hyprland.url = "github:hyprwm/Hyprland/250940bc9dee84270f53a61281c26f0b3148ab39";
+    hyprland.url = "github:hyprwm/Hyprland/6cea1c9000165431b756d7c904676863ef6ca60f";
     hyprcapture = {
       url = "github:gfhdhytghd/HyprCapture/hyprland-master";
       inputs.hyprland.follows = "hyprland";
