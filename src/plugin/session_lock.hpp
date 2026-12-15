@@ -1,12 +1,12 @@
 #pragma once
 
-#include <hyprland/src/managers/SessionLockManager.hpp>
+#include <hyprland/src/sessionLock/SessionLockManager.hpp>
 #include "shared/session_lock.hpp"
 
 namespace hyprcapture {
 
 inline bool sessionLocked() {
-    return sessionLocked(g_pSessionLockManager.get());
+    return sessionLocked(SessionLock::mgr().get());
 }
 
 void initializeSessionLock();

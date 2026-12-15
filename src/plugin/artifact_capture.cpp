@@ -42,14 +42,14 @@
 #include <hyprland/src/layout/algorithm/Algorithm.hpp>
 #include <hyprland/src/layout/space/Space.hpp>
 #include <hyprland/src/layout/supplementary/WorkspaceAlgoMatcher.hpp>
-#include <hyprland/src/managers/input/InputManager.hpp>
-#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/input/InputManager.hpp>
+#include <hyprland/src/fullscreen/FullscreenController.hpp>
+#include <hyprland/src/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/pointer/PointerManager.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/desktop/state/ViewState.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
-#include <hyprland/src/managers/SeatManager.hpp>
+#include <hyprland/src/seat/SeatManager.hpp>
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/notification/NotificationOverlay.hpp>
 #include <hyprland/src/render/gl/GLFramebuffer.hpp>
@@ -109,25 +109,18 @@ namespace {
 using CFramebuffer = Render::IFramebuffer;
 using CTexture = Render::ITexture;
 using CHyprOpenGLImpl = Render::GL::CHyprOpenGLImpl;
-using Render::GL::g_pHyprOpenGL;
 using Render::RENDER_MODE_FULL_FAKE;
 using Render::RENDER_PASS_ALL;
 using Render::RPT_EXPORT;
 using Render::eRenderPassMode;
 using Json = nlohmann::ordered_json;
 
-// SDR white in nits. Hyprland builds with the reworked color pipeline
-// replace the sdr_max_luminance field with referenceLuminance().
-template <typename Monitor>
-int sdrWhiteNits(const Monitor& monitor) {
-    if constexpr (requires { monitor.referenceLuminance(); })
-        return monitor.referenceLuminance();
-    else
-        return monitor.m_sdrMaxLuminance;
+int sdrWhiteNits(const Monitor::CMonitor& monitor) {
+    return monitor.m_sdrMaxLuminance;
 }
 
 Render::CRenderContext& renderContext() {
-    return g_pHyprRenderer->context();
+    return Render::renderer()->context();
 }
 bool g_captureLinear = false;
 PHLMONITOR g_captureMonitor;
@@ -135,7 +128,7 @@ struct LinearCaptureScope {
     bool previous = g_captureLinear;
     LinearCaptureScope() {
         static auto enabled = CConfigValue<Config::INTEGER>("render:cm_enabled");
-        g_captureLinear = g_pHyprOpenGL && g_pHyprOpenGL->m_cmSupported && *enabled;
+        g_captureLinear = Render::GL::gl() && Render::GL::gl()->m_cmSupported && *enabled;
     }
     ~LinearCaptureScope() { g_captureLinear = previous; }
 };
@@ -406,11 +399,11 @@ struct WindowStreamSession {
     Vector2D                         lastSurfaceSize;
     double                           lastMonitorScale = 0.0;
     WindowStreamCadence              cadence;
-    SP<CEventLoopTimer>              timer;
+    SP<EventLoop::CEventLoopTimer>              timer;
     // This timer is armed only while the single stream PBO is pending.  It
     // gives a completed readback a chance to reach the sender between 60 Hz
     // render ticks, without adding a second render cadence.
-    SP<CEventLoopTimer>              drainTimer;
+    SP<EventLoop::CEventLoopTimer>              drainTimer;
     WindowStreamDrainPoll            drainPoll;
     std::unique_ptr<WindowStreamSender> sender;
     // GPU frames own their exported FBO until the peer's exact HCGR release.
@@ -1603,7 +1596,7 @@ class RealBackgroundCapturePass final : public IPassElement {
     explicit RealBackgroundCapturePass(RealBackgroundCaptureState* state) : m_state(state) {}
 
     std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override {
-        if (!m_state || m_state->captured || !g_pHyprOpenGL || !ctx.m_data.currentFB)
+        if (!m_state || m_state->captured || !Render::GL::gl() || !ctx.m_data.currentFB)
             return {};
 
         ScopedTiming timing("realbg.capture_pass");
@@ -1716,7 +1709,7 @@ std::optional<RealBackgroundRecordingCache> g_realBackgroundRecordingCache;
 std::vector<std::pair<PHLMONITORREF, SP<CFramebuffer>>> g_regionRecordingFramebuffers;
 
 PHLWINDOW currentRenderWindow(Render::CRenderContext& ctx) {
-    if (!g_pHyprOpenGL)
+    if (!Render::GL::gl())
         return {};
     return ctx.m_data.currentWindow.lock();
 }
@@ -1734,7 +1727,7 @@ RealBackgroundCaptureState* findRealBackgroundStateForWindow(PHLWINDOW window) {
 }
 
 bool isActiveBlurBackgroundPass(Render::CRenderContext& ctx, RealBackgroundCaptureState* state, const CHyprOpenGLImpl::STextureRenderData& data) {
-    if (!state || !state->awaitingBlurBackground || state->blurCaptured || data.blur || data.discardActive || !data.allowCustomUV || !g_pHyprOpenGL ||
+    if (!state || !state->awaitingBlurBackground || state->blurCaptured || data.blur || data.discardActive || !data.allowCustomUV || !Render::GL::gl() ||
         !ctx.m_data.currentFB)
         return false;
 
@@ -1775,7 +1768,7 @@ void hkRenderTextureInternal(void* openGLThisptr, Render::CRenderContext& ctx, S
     if (g_renderTextureInternalOriginal)
         g_renderTextureInternalOriginal(openGLThisptr, ctx, texture, box, data);
 
-    if (!captureAfterDraw || !state || !g_pHyprOpenGL || !ctx.m_data.currentFB)
+    if (!captureAfterDraw || !state || !Render::GL::gl() || !ctx.m_data.currentFB)
         return;
 
     state->awaitingBlurBackground = false;
@@ -1881,10 +1874,10 @@ DRMFormat captureFramebufferFormat() {
 }
 
 SP<CFramebuffer> createFramebuffer(const std::string& name, int width, int height, DRMFormat preferredFormat = DRM_FORMAT_ABGR8888) {
-    if (!g_pHyprRenderer || width <= 0 || height <= 0)
+    if (!Render::renderer() || width <= 0 || height <= 0)
         return {};
 
-    auto framebuffer = g_pHyprRenderer->createFB(name);
+    auto framebuffer = Render::renderer()->createFB(name);
     if (!framebuffer)
         return {};
 
@@ -1973,7 +1966,7 @@ SP<CFramebuffer> resolveSdrFramebuffer(CFramebuffer& source, const PHLMONITOR& m
     auto found = std::ranges::find_if(g_sdrResolveTargets, [&](const auto& target) { return target.source.lock() == texture; });
     if (found == g_sdrResolveTargets.end()) {
         if (g_sdrResolveTargets.size() >= 64) { restore(); return {}; }
-        g_sdrResolveTargets.push_back({texture, g_pHyprRenderer->createFB("hyprcapture-sdr-resolve")});
+        g_sdrResolveTargets.push_back({texture, Render::renderer()->createFB("hyprcapture-sdr-resolve")});
         found = std::prev(g_sdrResolveTargets.end());
     }
     auto output = found->output;
@@ -2017,7 +2010,7 @@ void renderTextureWithAlphaMatte(SP<CTexture> texture, const CBox& box, SP<CFram
 
     auto matteTexture = matte->getTexture();
     if (!matteTexture) {
-        g_pHyprOpenGL->renderTextureMatte(renderContext(), texture, box, matte);
+        Render::GL::gl()->renderTextureMatte(renderContext(), texture, box, matte);
         return;
     }
 
@@ -2026,7 +2019,7 @@ void renderTextureWithAlphaMatte(SP<CTexture> texture, const CBox& box, SP<CFram
     if (auto* glTexture = dynamic_cast<Render::GL::CGLTexture*>(matteTexture.get()))
         glTexture->swizzle(std::array<GLint, 4>{GL_ALPHA, GL_GREEN, GL_BLUE, GL_ALPHA});
 
-    g_pHyprOpenGL->renderTextureMatte(renderContext(), texture, box, matte);
+    Render::GL::gl()->renderTextureMatte(renderContext(), texture, box, matte);
 
     glActiveTexture(GL_TEXTURE0 + 1);
     matteTexture->bind();
@@ -2264,7 +2257,7 @@ struct RecordingCursorRenderData {
 };
 
 std::optional<RecordingCursorRenderData> currentRecordingCursor(const CBox& target, double scale, bool requirePointerInside) {
-    if (!Pointer::mgr() || !g_pHyprRenderer->shouldRenderCursor())
+    if (!Pointer::mgr() || !Render::renderer()->shouldRenderCursor())
         return std::nullopt;
     const auto position = Pointer::mgr()->position();
     const auto hotspot = Pointer::mgr()->hotspot();
@@ -2284,7 +2277,7 @@ void renderRecordingCursor(const CBox& target, double scale, bool requirePointer
     if (!cursor)
         return;
     const auto& box = cursor->box;
-    g_pHyprRenderer->addPassElement(renderContext(), makeUnique<CTexPassElement>(CTexPassElement::SRenderData{
+    Render::renderer()->addPassElement(renderContext(), makeUnique<CTexPassElement>(CTexPassElement::SRenderData{
         .tex = cursor->texture, .box = CBox{box.x, box.y, box.width, box.height}}));
 }
 
@@ -2316,7 +2309,7 @@ RgbaReadback renderMonitorReadback(const PHLMONITOR& monitor,
                                    ArtifactBudget* budget = nullptr, SP<CFramebuffer>* persistent = nullptr, bool skipReadback = false,
                                    bool includeCursor = false, bool logicalCrop = false) {
     LinearMonitorScope linearMonitor(monitor);
-    if (!monitor || !monitor->m_activeWorkspace || !g_pHyprRenderer || !g_pHyprOpenGL)
+    if (!monitor || !monitor->m_activeWorkspace || !Render::renderer() || !Render::GL::gl())
         return {};
 
     const int width = positiveRoundedIntFromDouble(monitor->m_transformedSize.x);
@@ -2347,7 +2340,7 @@ RgbaReadback renderMonitorReadback(const PHLMONITOR& monitor,
     const int transformedHeight = positiveRoundedIntFromDouble(monitor->m_transformedSize.y);
     CRegion fakeDamage{0, 0, transformedWidth, transformedHeight};
 
-    g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
     setCaptureImageDescription(framebuffer, monitor);
     if (!beginCaptureRender(monitor, fakeDamage, framebuffer, frozenTime)) {
         restoreRendererState();
@@ -2361,8 +2354,8 @@ RgbaReadback renderMonitorReadback(const PHLMONITOR& monitor,
     // pass deduplication). Emit only after beginRender succeeds so listeners
     // see the capture monitor and framebuffer, never a stale desktop target.
     Event::bus()->m_events.render.stage.emit(Event::SRenderStageEvent{.stage = RENDER_PRE, .monitor = monitor});
-    g_pHyprRenderer->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 1.0}});
-    g_pHyprRenderer->renderWorkspace(renderContext(), monitor, monitor->m_activeWorkspace, frozenTime, CBox{0, 0, static_cast<double>(width), static_cast<double>(height)});
+    Render::renderer()->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 1.0}});
+    Render::renderer()->renderWorkspace(renderContext(), monitor, monitor->m_activeWorkspace, frozenTime, CBox{0, 0, static_cast<double>(width), static_cast<double>(height)});
     if (monitor == Desktop::focusState()->monitor())
         Notification::overlay()->draw(renderContext(), monitor);
     if (monitor == Desktop::focusState()->monitor())
@@ -2370,7 +2363,7 @@ RgbaReadback renderMonitorReadback(const PHLMONITOR& monitor,
     if (includeCursor)
         renderRecordingCursor(CBox{monitor->m_position, monitor->m_size}, monitor->m_scale, false);
     renderContext().m_data.blockScreenShader = true;
-    g_pHyprRenderer->endRender();
+    Render::renderer()->endRender();
     restoreRendererState();
 
     if(skipReadback) return {};
@@ -2382,7 +2375,7 @@ RgbaReadback renderMonitorReadback(const PHLMONITOR& monitor,
 }
 
 std::optional<ExportPipePayload> captureExportPipePayload(const std::string& responseFifo, std::string& error) {
-    if (!g_pCompositor || !g_pHyprRenderer || !g_pHyprOpenGL) {
+    if (!Core::compositor() || !Render::renderer() || !Render::GL::gl()) {
         error = "Hyprland renderer unavailable";
         return std::nullopt;
     }
@@ -2442,7 +2435,7 @@ bool renderCursorArtifact(const PHLMONITOR& monitor,
                           int& height,
                           ArtifactBudget& budget) {
     LinearMonitorScope linearMonitor(monitor);
-    if (!monitor || !g_pHyprRenderer || !g_pHyprOpenGL || !Pointer::mgr())
+    if (!monitor || !Render::renderer() || !Render::GL::gl() || !Pointer::mgr())
         return false;
 
     width = positiveRoundedIntFromDouble(monitor->m_pixelSize.x);
@@ -2470,7 +2463,7 @@ bool renderCursorArtifact(const PHLMONITOR& monitor,
     const int transformedHeight = positiveRoundedIntFromDouble(monitor->m_transformedSize.y);
     CRegion fakeDamage{0, 0, transformedWidth, transformedHeight};
 
-    g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
     setCaptureImageDescription(framebuffer, monitor);
     if (!beginCaptureRender(monitor, fakeDamage, framebuffer, frozenTime)) {
         restoreRendererState();
@@ -2478,13 +2471,13 @@ bool renderCursorArtifact(const PHLMONITOR& monitor,
     }
 
     renderContext().m_blockSurfaceFeedback = true;
-    g_pHyprRenderer->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 0.0}});
+    Render::renderer()->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 0.0}});
     const Vector2D cursorPosition =
         Vector2D{capturedCursorPosition.x, capturedCursorPosition.y} - monitor->m_position;
     const bool forceSoftwareRender = Pointer::mgr()->hasVisibleHWCursor(monitor);
     Pointer::mgr()->renderSoftwareCursorsFor(renderContext(), monitor, frozenTime, fakeDamage, cursorPosition, forceSoftwareRender);
     renderContext().m_data.blockScreenShader = true;
-    g_pHyprRenderer->endRender();
+    Render::renderer()->endRender();
     restoreRendererState();
 
     auto readback = readPhysicalMonitorFramebufferRegion(*framebuffer, static_cast<int>(monitor->m_transform), 0, 0, width, height);
@@ -2516,12 +2509,12 @@ class WindowLocalProjectionScope {
     }
     void apply(int width, int height) {
         renderContext().m_data.fbSize = Vector2D{width, height};
-        g_pHyprRenderer->setProjectionType(renderContext(), RPT_EXPORT);
+        Render::renderer()->setProjectionType(renderContext(), RPT_EXPORT);
         renderContext().m_data.transformDamage = false;
         // Pass simplification clips against the physical monitor's bounds.
         // Export targets can be larger or have a different axis orientation.
         renderContext().m_data.noSimplify = true;
-        g_pHyprOpenGL->setViewport(0, 0, width, height);
+        Render::GL::gl()->setViewport(0, 0, width, height);
     }
     ~WindowLocalProjectionScope() {
         m_monitor->m_transform = m_transform;
@@ -2531,7 +2524,7 @@ class WindowLocalProjectionScope {
         data.projectionType = m_type;
         data.transformDamage = m_transformDamage;
         data.noSimplify = m_noSimplify;
-        g_pHyprOpenGL->setViewport(m_viewport[0], m_viewport[1], m_viewport[2], m_viewport[3]);
+        Render::GL::gl()->setViewport(m_viewport[0], m_viewport[1], m_viewport[2], m_viewport[3]);
     }
     WindowLocalProjectionScope(const WindowLocalProjectionScope&) = delete;
     WindowLocalProjectionScope& operator=(const WindowLocalProjectionScope&) = delete;
@@ -2573,12 +2566,12 @@ std::optional<RecordingCursorImage> readRecordingCursor(const PHLMONITOR& monito
         projection.apply(width, height);
         offscreen.activate();
         renderContext().m_blockSurfaceFeedback = true;
-        g_pHyprRenderer->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 0.0}});
-        g_pHyprRenderer->startRenderPass(renderContext());
-        g_pHyprRenderer->addPassElement(renderContext(), makeUnique<CTexPassElement>(CTexPassElement::SRenderData{
+        Render::renderer()->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 0.0}});
+        Render::renderer()->startRenderPass(renderContext());
+        Render::renderer()->addPassElement(renderContext(), makeUnique<CTexPassElement>(CTexPassElement::SRenderData{
             .tex = cursor->texture, .box = CBox{0, 0, width, height}}));
         renderContext().m_data.blockScreenShader = true;
-        g_pHyprRenderer->endRender();
+        Render::renderer()->endRender();
         renderContext().m_data.blockScreenShader = previousBlockShader;
         renderContext().m_blockSurfaceFeedback = previousBlockFeedback;
     }
@@ -2600,7 +2593,7 @@ RgbaReadback renderWindowArtifactReadback(const PHLWINDOW& window,
                                           bool trimToAlphaBounds = true,
                                           const WindowRenderOptions& options = {}) {
     LinearMonitorScope linearMonitor(monitor);
-    if (!window || !monitor || !g_pHyprRenderer || !g_pHyprOpenGL)
+    if (!window || !monitor || !Render::renderer() || !Render::GL::gl())
         return {};
 
     HymissionRawWindowRenderScope rawWindowRenderScope;
@@ -2646,7 +2639,7 @@ RgbaReadback renderWindowArtifactReadback(const PHLWINDOW& window,
             return false;
         ScopedTiming timing("window.render");
         CRegion fakeDamage{0, 0, framebufferWidth, framebufferHeight};
-        g_pHyprOpenGL->makeEGLCurrent();
+        Render::GL::gl()->makeEGLCurrent();
         WindowLocalProjectionScope projection(monitor);
         OffscreenRenderScope offscreen(renderContext().m_data.renderModif);
         renderContext().m_blockSurfaceFeedback = true;
@@ -2661,22 +2654,22 @@ RgbaReadback renderWindowArtifactReadback(const PHLWINDOW& window,
         renderContext().m_renderingSnapshot = true;
         FullSurfaceVisibleRegionOverride fullVisibleRegion(window);
         renderContext().m_blockSurfaceFeedback = true;
-        g_pHyprRenderer->draw(renderContext(), CClearPassElement::SClearData{options.clearColor});
-        g_pHyprRenderer->startRenderPass(renderContext());
+        Render::renderer()->draw(renderContext(), CClearPassElement::SClearData{options.clearColor});
+        Render::renderer()->startRenderPass(renderContext());
         if (options.backgroundTexture) {
             if (backgroundMatte)
                 renderTextureWithAlphaMatte(options.backgroundTexture, renderCropBox, backgroundMatte);
             else
-                g_pHyprOpenGL->renderTexture(renderContext(), options.backgroundTexture, renderCropBox, {.a = 1.0F});
+                Render::GL::gl()->renderTexture(renderContext(), options.backgroundTexture, renderCropBox, {.a = 1.0F});
         }
-        g_pHyprRenderer->renderWindow(renderContext(), window, monitor, window->presentation().renderPresentation(), frozenTime, decorate, RENDER_PASS_ALL, false, false);
+        Render::renderer()->renderWindow(renderContext(), window, monitor, window->presentation().renderPresentation(), frozenTime, decorate, RENDER_PASS_ALL, false, false);
         renderContext().m_renderingSnapshot = previousRenderingSnapshot;
 
         if (options.includeCursor && !options.deferCursor)
             renderRecordingCursor(CBox{geometry.x, geometry.y, geometry.width, geometry.height}, scale, true);
 
         renderContext().m_data.blockScreenShader = true;
-        g_pHyprRenderer->endRender();
+        Render::renderer()->endRender();
         renderContext().m_data.blockScreenShader = previousBlockShader;
         renderContext().m_blockSurfaceFeedback = previousBlockFeedback;
         return true;
@@ -2694,7 +2687,7 @@ RgbaReadback renderWindowArtifactReadback(const PHLWINDOW& window,
         const auto renderMask = [&]() {
             ScopedTiming timing("window.mask_render");
             CRegion fakeDamage{0, 0, framebufferWidth, framebufferHeight};
-            g_pHyprOpenGL->makeEGLCurrent();
+            Render::GL::gl()->makeEGLCurrent();
             WindowLocalProjectionScope projection(monitor);
             OffscreenRenderScope offscreen(renderContext().m_data.renderModif);
             renderContext().m_blockSurfaceFeedback = true;
@@ -2709,13 +2702,13 @@ RgbaReadback renderWindowArtifactReadback(const PHLWINDOW& window,
             renderContext().m_renderingSnapshot = true;
             FullSurfaceVisibleRegionOverride fullVisibleRegion(window);
             renderContext().m_blockSurfaceFeedback = true;
-            g_pHyprRenderer->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 0.0}});
-            g_pHyprRenderer->startRenderPass(renderContext());
-            g_pHyprRenderer->renderWindow(renderContext(), window, monitor, window->presentation().renderPresentation(), frozenTime, decorate, RENDER_PASS_ALL, false, false);
+            Render::renderer()->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 0.0}});
+            Render::renderer()->startRenderPass(renderContext());
+            Render::renderer()->renderWindow(renderContext(), window, monitor, window->presentation().renderPresentation(), frozenTime, decorate, RENDER_PASS_ALL, false, false);
             renderContext().m_renderingSnapshot = previousRenderingSnapshot;
 
             renderContext().m_data.blockScreenShader = true;
-            g_pHyprRenderer->endRender();
+            Render::renderer()->endRender();
             renderContext().m_data.blockScreenShader = previousBlockShader;
             renderContext().m_blockSurfaceFeedback = previousBlockFeedback;
             return true;
@@ -2867,7 +2860,7 @@ std::vector<RgbaReadback> renderRealBackgroundReadbacksForMonitor(const PHLMONIT
                                                                   const std::vector<RealBackgroundCaptureTarget>& targets) {
     LinearMonitorScope linearMonitor(monitor);
     std::vector<RgbaReadback> readbacks(targets.size());
-    if (!monitor || !monitor->m_activeWorkspace || targets.empty() || !g_pHyprRenderer || !g_pHyprOpenGL)
+    if (!monitor || !monitor->m_activeWorkspace || targets.empty() || !Render::renderer() || !Render::GL::gl())
         return readbacks;
 
     HymissionRawWindowRenderScope rawWindowRenderScope;
@@ -2917,7 +2910,7 @@ std::vector<RgbaReadback> renderRealBackgroundReadbacksForMonitor(const PHLMONIT
     const bool previousBlockShader = renderContext().m_data.blockScreenShader;
     CRegion fakeDamage{0, 0, framebufferWidth, framebufferHeight};
 
-    g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
     renderContext().m_blockSurfaceFeedback = true;
     setCaptureImageDescription(framebuffer, monitor);
     if (!beginCaptureRender(monitor, fakeDamage, framebuffer, frozenTime)) {
@@ -2928,11 +2921,11 @@ std::vector<RgbaReadback> renderRealBackgroundReadbacksForMonitor(const PHLMONIT
 
     renderContext().m_blockSurfaceFeedback = true;
     Event::bus()->m_events.render.stage.emit(Event::SRenderStageEvent{.stage = RENDER_PRE, .monitor = monitor});
-    g_pHyprRenderer->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 1.0}});
-    g_pHyprRenderer->renderWorkspace(renderContext(), monitor, monitor->m_activeWorkspace, frozenTime, CBox{0, 0, static_cast<double>(framebufferWidth), static_cast<double>(framebufferHeight)});
+    Render::renderer()->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 1.0}});
+    Render::renderer()->renderWorkspace(renderContext(), monitor, monitor->m_activeWorkspace, frozenTime, CBox{0, 0, static_cast<double>(framebufferWidth), static_cast<double>(framebufferHeight)});
     queueRealBackgroundCapturePasses(states);
     renderContext().m_data.blockScreenShader = true;
-    g_pHyprRenderer->endRender();
+    Render::renderer()->endRender();
     clearHookContext();
     renderContext().m_pass.clear();
     renderContext().m_data.blockScreenShader = previousBlockShader;
@@ -2956,7 +2949,7 @@ bool renderRealBackgroundFramebufferForMonitor(const PHLMONITOR& monitor,
     LinearMonitorScope linearMonitor(monitor);
     ScopedTiming timing("realbg.framebuffer_total");
 
-    if (!monitor || !monitor->m_activeWorkspace || !target.window || !targetFramebuffer.isAllocated() || !g_pHyprRenderer || !g_pHyprOpenGL)
+    if (!monitor || !monitor->m_activeWorkspace || !target.window || !targetFramebuffer.isAllocated() || !Render::renderer() || !Render::GL::gl())
         return false;
 
     HymissionRawWindowRenderScope rawWindowRenderScope;
@@ -3000,7 +2993,7 @@ bool renderRealBackgroundFramebufferForMonitor(const PHLMONITOR& monitor,
     const bool previousBlockShader = renderContext().m_data.blockScreenShader;
     CRegion    fakeDamage{0, 0, framebufferWidth, framebufferHeight};
 
-    g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
     renderContext().m_blockSurfaceFeedback = true;
     setCaptureImageDescription(framebuffer, monitor);
     if (!beginCaptureRender(monitor, fakeDamage, framebuffer, frozenTime)) {
@@ -3011,14 +3004,14 @@ bool renderRealBackgroundFramebufferForMonitor(const PHLMONITOR& monitor,
 
     renderContext().m_blockSurfaceFeedback = true;
     Event::bus()->m_events.render.stage.emit(Event::SRenderStageEvent{.stage = RENDER_PRE, .monitor = monitor});
-    g_pHyprRenderer->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 1.0}});
+    Render::renderer()->draw(renderContext(), CClearPassElement::SClearData{CHyprColor{0.0, 0.0, 0.0, 1.0}});
     {
         ScopedTiming timing("realbg.render_workspace");
-        g_pHyprRenderer->renderWorkspace(renderContext(), monitor, monitor->m_activeWorkspace, frozenTime, CBox{0, 0, static_cast<double>(framebufferWidth), static_cast<double>(framebufferHeight)});
+        Render::renderer()->renderWorkspace(renderContext(), monitor, monitor->m_activeWorkspace, frozenTime, CBox{0, 0, static_cast<double>(framebufferWidth), static_cast<double>(framebufferHeight)});
     }
     queueRealBackgroundCapturePasses(states);
     renderContext().m_data.blockScreenShader = true;
-    g_pHyprRenderer->endRender();
+    Render::renderer()->endRender();
     clearHookContext();
     renderContext().m_pass.clear();
     renderContext().m_data.blockScreenShader = previousBlockShader;
@@ -3076,8 +3069,8 @@ bool shouldCaptureWindow(const PHLWINDOW& window) {
     if (!window || !window->m_isMapped || window->isHidden() || !window->m_workspace)
         return false;
 
-    if (g_pHyprRenderer)
-        return g_pHyprRenderer->shouldRenderWindow(window);
+    if (Render::renderer())
+        return Render::renderer()->shouldRenderWindow(window);
 
     return (window->m_state & Desktop::View::WINDOW_STATE_PINNED) || window->m_workspace->visible();
 }
@@ -3088,7 +3081,7 @@ bool isLiveWindowCaptureTarget(const PHLWINDOW& window) {
 
 std::vector<PHLWINDOW> windowsInRenderOrder() {
     std::vector<PHLWINDOW> ordered;
-    if (!g_pCompositor)
+    if (!Core::compositor())
         return ordered;
 
     ordered.reserve(Desktop::windowState()->windows().size());
@@ -3738,7 +3731,7 @@ std::optional<CHyprColor> recordingSolidBackgroundColor(WindowBackground backgro
 }
 
 PHLWINDOW findWindowByAddress(const std::string& address) {
-    if (address.empty() || !g_pCompositor)
+    if (address.empty() || !Core::compositor())
         return {};
 
     for (const auto& window : Desktop::windowState()->windows()) {
@@ -3749,7 +3742,7 @@ PHLWINDOW findWindowByAddress(const std::string& address) {
 }
 
 std::optional<RecordingFrame> captureDesktopRegionRecordingFrame(const Rect& targetGeometry, bool includeCursor) {
-    if (!g_pCompositor || !g_pHyprRenderer || targetGeometry.width <= 0.0 || targetGeometry.height <= 0.0)
+    if (!Core::compositor() || !Render::renderer() || targetGeometry.width <= 0.0 || targetGeometry.height <= 0.0)
         return std::nullopt;
 
     std::vector<PHLMONITOR> intersecting;
@@ -3975,8 +3968,8 @@ CaptureSession captureCompositorArtifacts(const CaptureDefaults& defaults, bool 
     session.scrollSessionVersion = 2;
     session.id = makeSessionId();
     session.defaults = defaults;
-    if (g_pInputManager) {
-        const auto cursor = g_pInputManager->getMouseCoordsInternal();
+    if (Input::mgr()) {
+        const auto cursor = Input::mgr()->getMouseCoordsInternal();
         if (std::isfinite(cursor.x) && std::isfinite(cursor.y))
             session.cursorPosition = Point{.x = cursor.x, .y = cursor.y};
     }
@@ -4140,7 +4133,7 @@ LaunchResult captureRegionArtifactFromRequestFile(const std::string& path) {
     if (sessionLocked()) return {.success = false, .error = "session locked"};
     const auto json = readPrivateRequestFile(path);
     const auto request = json ? decodeRecordingRequestJson(*json) : std::nullopt;
-    if (!request || request->mode != CaptureMode::Region || !g_pCompositor)
+    if (!request || request->mode != CaptureMode::Region || !Core::compositor())
         return {.success = false, .error = "invalid region capture request"};
     const auto& rect = request->targetGeometry;
     if (!std::isfinite(rect.x) || !std::isfinite(rect.y) || !std::isfinite(rect.width) || !std::isfinite(rect.height) ||
@@ -4352,11 +4345,11 @@ void drainReadyWindowStreamPbo(WindowStreamSession& session) {
         return;
     }
 
-    if (!g_pHyprOpenGL) {
+    if (!Render::GL::gl()) {
         resetWindowStreamCapture();
         return;
     }
-    g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
 
     GLint previousPackBuffer = 0;
     glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer);
@@ -4387,9 +4380,9 @@ bool captureWindowGpuStreamFrame(WindowStreamSession& session, const WindowStrea
     if (!isLiveWindowCaptureTarget(window))
         return false;
     const auto monitor = window->m_monitor.lock();
-    if (!monitor || !g_pHyprOpenGL)
+    if (!monitor || !Render::GL::gl())
         return false;
-    g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
 
     // Freeze every observable attribute before the renderer is entered.  The
     // DMA-BUF header and its shadow snapshot remain tied to this render even
@@ -4563,12 +4556,12 @@ std::optional<WindowStreamCapturedFrame> captureWindowStreamFrameImpl(const Wind
         return std::nullopt;
     }
     const auto monitor = window->m_monitor.lock();
-    if (!monitor || !g_pHyprOpenGL) {
+    if (!monitor || !Render::GL::gl()) {
         noteWindowStreamDiagnostic("monitor or OpenGL unavailable");
         resetWindowStreamCapture();
         return std::nullopt;
     }
-    g_pHyprOpenGL->makeEGLCurrent();
+    Render::GL::gl()->makeEGLCurrent();
 
     // Snapshot both geometry and time before invoking Hyprland's render path.
     // A later PBO mapping must only ever expose this immutable snapshot.
@@ -4721,8 +4714,8 @@ std::optional<WindowStreamCapturedFrame> captureWindowStreamFrame(const WindowSt
 }
 
 void resetWindowStreamCapture() {
-    if (g_pHyprOpenGL)
-        g_pHyprOpenGL->makeEGLCurrent();
+    if (Render::GL::gl())
+        Render::GL::gl()->makeEGLCurrent();
     resetWindowStreamPboReadback();
 }
 
@@ -4736,10 +4729,10 @@ void stopWindowStreamSession() {
     auto session = std::move(g_windowStreamSession);
     if (session)
         session->drainPoll.stop();
-    if (session && session->timer && g_pEventLoopManager)
-        g_pEventLoopManager->removeTimer(session->timer);
-    if (session && session->drainTimer && g_pEventLoopManager)
-        g_pEventLoopManager->removeTimer(session->drainTimer);
+    if (session && session->timer && EventLoop::mgr())
+        EventLoop::mgr()->removeTimer(session->timer);
+    if (session && session->drainTimer && EventLoop::mgr())
+        EventLoop::mgr()->removeTimer(session->drainTimer);
     if (session)
         session->timer.reset();
     if (session)
@@ -4750,8 +4743,8 @@ void stopWindowStreamSession() {
         session->gpuNotification.reset();
     if (session && session->gpuSender)
         session->gpuSender.reset();
-    if (g_pHyprOpenGL)
-        g_pHyprOpenGL->makeEGLCurrent();
+    if (Render::GL::gl())
+        Render::GL::gl()->makeEGLCurrent();
     if (session)
         session->gpuExport.reset();
     // A Retired sender can have receiver-owned DMA-BUF imports. Dropping this
@@ -4762,7 +4755,7 @@ void stopWindowStreamSession() {
     resetWindowStreamCapture();
 }
 
-void captureWindowStreamDrainTick(SP<CEventLoopTimer> self) {
+void captureWindowStreamDrainTick(SP<EventLoop::CEventLoopTimer> self) {
     if (sessionLocked()) { stopWindowStreamSession(); return; }
     ScopedTiming drainTiming("window.stream.drain_tick");
     auto* session = g_windowStreamSession.get();
@@ -4781,7 +4774,7 @@ void captureWindowStreamDrainTick(SP<CEventLoopTimer> self) {
     self->updateTimeout(session->drainPoll.armForPending(g_windowStreamPboReadback.pending != 0));
 }
 
-void captureWindowStreamTick(SP<CEventLoopTimer> self) {
+void captureWindowStreamTick(SP<EventLoop::CEventLoopTimer> self) {
     if (sessionLocked()) { stopWindowStreamSession(); return; }
     ScopedTiming tickTiming("window.stream.tick");
     const auto tickStartedAt = Time::steadyNow();
@@ -4902,7 +4895,7 @@ LaunchResult startWindowStreamFromRequestFile(const std::string& path) {
         return {.success = false, .error = "invalid window stream request"};
     if (g_windowStreamSession)
         return {.success = false, .error = "window stream already active"};
-    if (!g_pEventLoopManager)
+    if (!EventLoop::mgr())
         return {.success = false, .error = "window stream event loop unavailable"};
     const auto targetWindow = findWindowByAddress(control->windowAddress);
     if (!isLiveWindowCaptureTarget(targetWindow))
@@ -4933,9 +4926,9 @@ LaunchResult startWindowStreamFromRequestFile(const std::string& path) {
     session->transport = control->transport;
     if (control->transport == WindowStreamTransport::Gpu) {
         session->gpuSender = std::make_unique<WindowGpuSender>(control->socketPath);
-        if (session->gpuSender->notificationFd() < 0 || !g_pCompositor || !g_pCompositor->m_wlEventLoop)
+        if (session->gpuSender->notificationFd() < 0 || !Core::compositor() || !Core::compositor()->m_wlEventLoop)
             return {.success = false, .error = "GPU window stream notification unavailable"};
-        session->gpuNotification.value = wl_event_loop_add_fd(g_pCompositor->m_wlEventLoop, session->gpuSender->notificationFd(),
+        session->gpuNotification.value = wl_event_loop_add_fd(Core::compositor()->m_wlEventLoop, session->gpuSender->notificationFd(),
                                                              WL_EVENT_READABLE, onWindowGpuNotification, session.get());
         if (!session->gpuNotification.value)
             return {.success = false, .error = "GPU window stream notification registration failed"};
@@ -4955,15 +4948,15 @@ LaunchResult startWindowStreamFromRequestFile(const std::string& path) {
             .socketSendBufferBytes = WINDOW_STREAM_SOCKET_SEND_BUFFER_BYTES,
         });
     }
-    session->timer = makeShared<CEventLoopTimer>(std::chrono::milliseconds(1), [](SP<CEventLoopTimer> self, void*) { captureWindowStreamTick(self); }, nullptr);
-    session->drainTimer = makeShared<CEventLoopTimer>(std::nullopt, [](SP<CEventLoopTimer> self, void*) { captureWindowStreamDrainTick(self); }, nullptr);
+    session->timer = makeShared<EventLoop::CEventLoopTimer>(std::chrono::milliseconds(1), [](SP<EventLoop::CEventLoopTimer> self, void*) { captureWindowStreamTick(self); }, nullptr);
+    session->drainTimer = makeShared<EventLoop::CEventLoopTimer>(std::nullopt, [](SP<EventLoop::CEventLoopTimer> self, void*) { captureWindowStreamDrainTick(self); }, nullptr);
     const auto response = Json{{"ok", true}, {"version", 1}, {"streamId", control->id}, {"socketPath", control->socketPath},
                                {"mode", control->transport == WindowStreamTransport::Gpu ? "window-gpu" : "window"}}.dump();
     if (!writePrivateResponseFile(path, response))
         return {.success = false, .error = "window stream response write failed"};
     g_windowStreamSession = std::move(session);
-    g_pEventLoopManager->addTimer(g_windowStreamSession->timer);
-    g_pEventLoopManager->addTimer(g_windowStreamSession->drainTimer);
+    EventLoop::mgr()->addTimer(g_windowStreamSession->timer);
+    EventLoop::mgr()->addTimer(g_windowStreamSession->drainTimer);
     traceTiming("window.stream.timer_added");
     return {.success = true};
 }
@@ -4987,8 +4980,8 @@ LaunchResult stopWindowStreamFromRequestFile(const std::string& path) {
 #include "plugin/scroll_session.inc"
 
 void resetRecordingCaptureState() {
-    if (g_pHyprOpenGL)
-        g_pHyprOpenGL->makeEGLCurrent();
+    if (Render::GL::gl())
+        Render::GL::gl()->makeEGLCurrent();
     resetAsyncPboReadback(g_windowRecordingPboReadback);
     g_regionRecordingFramebuffers.clear();
     g_realBackgroundRecordingCache.reset();
@@ -5058,8 +5051,8 @@ void shutdownArtifactCapture() {
     stopScrollSession();
     shutdownExportPipeWriters();
     stopWindowStreamSession();
-    if (g_pHyprOpenGL)
-        g_pHyprOpenGL->makeEGLCurrent();
+    if (Render::GL::gl())
+        Render::GL::gl()->makeEGLCurrent();
     g_sdrResolveTargets.clear();
     if (g_sdrResolveProgram) glDeleteProgram(std::exchange(g_sdrResolveProgram, 0));
     if (g_sdrResolveVao) glDeleteVertexArrays(1, &g_sdrResolveVao);

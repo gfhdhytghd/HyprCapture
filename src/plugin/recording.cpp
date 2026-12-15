@@ -19,8 +19,8 @@
 
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
+#include <hyprland/src/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/eventLoop/EventLoopTimer.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -402,7 +402,7 @@ bool recordingRectsNearlyEqual(const Rect& a, const Rect& b) {
 }
 
 PHLMONITOR recordingTargetExactMonitor(const Rect& target) {
-    if (!g_pCompositor || !recordingRectValid(target))
+    if (!Core::compositor() || !recordingRectValid(target))
         return {};
 
     for (const auto& monitor : State::monitorState()->monitors()) {
@@ -413,7 +413,7 @@ PHLMONITOR recordingTargetExactMonitor(const Rect& target) {
 }
 
 bool recordingTargetIntersectsVirtualMonitor(const Rect& target) {
-    if (!g_pCompositor || !recordingRectValid(target))
+    if (!Core::compositor() || !recordingRectValid(target))
         return false;
 
     for (const auto& monitor : State::monitorState()->monitors()) {
@@ -427,7 +427,7 @@ bool recordingTargetIntersectsVirtualMonitor(const Rect& target) {
 
 std::pair<double, double> gsrEncodedDimensions(const RecordingRequest& request) {
     double scale = 1.0;
-    if (g_pCompositor && recordingRectValid(request.targetGeometry)) {
+    if (Core::compositor() && recordingRectValid(request.targetGeometry)) {
         for (const auto& monitor : State::monitorState()->monitors()) {
             if (monitor && recordingRectsIntersect(request.targetGeometry, recordingMonitorRect(monitor)))
                 scale = std::max(scale, static_cast<double>(monitor->m_scale));
@@ -1248,7 +1248,7 @@ class RawVideoEncoder {
 struct ActiveRecording {
     RecordingFrameRequest                    request;
     std::unique_ptr<RawVideoEncoder>         encoder;
-    SP<CEventLoopTimer>                      timer;
+    SP<EventLoop::CEventLoopTimer>                      timer;
     Time::steady_dur                         interval{std::chrono::milliseconds(33)};
     Time::steady_tp                          startedAt;
     std::int64_t                             captureOriginUs = 0;
@@ -1267,7 +1267,7 @@ std::unique_ptr<ActiveRecording> g_recording;
 
 struct FinishingRawRecording {
     std::unique_ptr<RawVideoEncoder> encoder;
-    SP<CEventLoopTimer>              timer;
+    SP<EventLoop::CEventLoopTimer>              timer;
     CaptureDefaults                  defaults;
     std::filesystem::path            outputPath;
     std::filesystem::path            encoderOutputPath;
@@ -1289,7 +1289,7 @@ struct ActiveGsrRecording {
     bool showResult = true;
     std::string finishMessage = "recording finished";
     ~ActiveGsrRecording() { if (waiter.joinable()) { waiter.request_stop(); waiter.join(); } }
-    SP<CEventLoopTimer>   timer;
+    SP<EventLoop::CEventLoopTimer>   timer;
     Time::steady_tp       startedAt;
     std::filesystem::path outputPath;
     CaptureDefaults       defaults;
@@ -1303,7 +1303,7 @@ std::unique_ptr<AudioSession> g_audio;
 std::int64_t g_audioFirstFrameUs = 0;
 struct FinishingAudio {
     std::unique_ptr<AudioSession> session;
-    SP<CEventLoopTimer> timer;
+    SP<EventLoop::CEventLoopTimer> timer;
     CaptureDefaults defaults;
     std::filesystem::path output;
     std::string message;
@@ -1311,13 +1311,13 @@ struct FinishingAudio {
 };
 std::unique_ptr<FinishingAudio> g_finishingAudio;
 std::vector<std::unique_ptr<AudioSession>> g_retiredAudio;
-SP<CEventLoopTimer> g_retiredAudioTimer;
-SP<CEventLoopTimer> g_preparingAudioTimer;
+SP<EventLoop::CEventLoopTimer> g_retiredAudioTimer;
+SP<EventLoop::CEventLoopTimer> g_preparingAudioTimer;
 std::optional<std::filesystem::path> g_audioPreparedOutput;
 
 
 struct PreparingEncoder {
-    SP<CEventLoopTimer> timer;
+    SP<EventLoop::CEventLoopTimer> timer;
     std::string codec;
     std::atomic_bool finished = false;
     std::jthread worker; // Joins before codec/finished are destroyed.
@@ -1360,15 +1360,15 @@ void retireAudio() {
     if (!g_audio) return;
     g_audio->abandon();
     g_retiredAudio.push_back(std::move(g_audio));
-    if (!g_retiredAudioTimer && g_pEventLoopManager) {
-        g_retiredAudioTimer = makeShared<CEventLoopTimer>(std::chrono::milliseconds(100), [](SP<CEventLoopTimer> self, void*) {
+    if (!g_retiredAudioTimer && EventLoop::mgr()) {
+        g_retiredAudioTimer = makeShared<EventLoop::CEventLoopTimer>(std::chrono::milliseconds(100), [](SP<EventLoop::CEventLoopTimer> self, void*) {
             std::erase_if(g_retiredAudio, [](const auto& session) { return session->finished(); });
             if (g_retiredAudio.empty()) {
-                g_pEventLoopManager->removeTimer(g_retiredAudioTimer);
+                EventLoop::mgr()->removeTimer(g_retiredAudioTimer);
                 g_retiredAudioTimer.reset();
             } else self->updateTimeout(std::chrono::milliseconds(100));
         }, nullptr);
-        g_pEventLoopManager->addTimer(g_retiredAudioTimer);
+        EventLoop::mgr()->addTimer(g_retiredAudioTimer);
     }
 }
 
@@ -1390,26 +1390,26 @@ void beginAudio(const RecordingRequest& request, const std::filesystem::path& ou
 }
 
 void finishRecordingOutput(const CaptureDefaults& defaults, const std::filesystem::path& outputPath, const std::string& message, bool launchResultHelper) {
-    if (g_audio && g_pEventLoopManager) {
+    if (g_audio && EventLoop::mgr()) {
         g_finishingAudio = std::make_unique<FinishingAudio>();
         auto& pending = *g_finishingAudio;
         pending.session = std::move(g_audio);
         pending.defaults = defaults; pending.output = outputPath; pending.message = message; pending.showResult = launchResultHelper;
         pending.session->finalize(outputPath, g_audioFirstFrameUs, defaults.recordFormat);
         g_recordingStateServer.beginFinalizing();
-        pending.timer = makeShared<CEventLoopTimer>(std::chrono::milliseconds(100), [](SP<CEventLoopTimer> self, void*) {
+        pending.timer = makeShared<EventLoop::CEventLoopTimer>(std::chrono::milliseconds(100), [](SP<EventLoop::CEventLoopTimer> self, void*) {
             if (!g_finishingAudio) return;
             pollAudioErrors(g_finishingAudio->session.get());
             if (!g_finishingAudio->session->finished()) { self->updateTimeout(std::chrono::milliseconds(100)); return; }
             auto done = std::move(g_finishingAudio);
-            g_pEventLoopManager->removeTimer(done->timer);
+            EventLoop::mgr()->removeTimer(done->timer);
             done->timer.reset();
             if (!done->session->succeeded())
                 notifyRecording("Sound merge failed; original video kept. Audio recovery: " + done->session->directory().string(), NotificationLevel::Error, 7000);
             finishRecordingOutput(done->defaults, done->output, done->message, done->showResult);
             if (!g_finishingAudio) g_recordingStateServer.clear();
         }, nullptr);
-        g_pEventLoopManager->addTimer(pending.timer);
+        EventLoop::mgr()->addTimer(pending.timer);
         notifyRecording("Merging sound: " + outputPath.string());
         return;
     }
@@ -1451,8 +1451,8 @@ bool reapGsrRecordingIfExited() {
     {
         g_recordingStateServer.beginFinalizing();
         auto recording = std::move(g_gsrRecording);
-        if (recording->timer && g_pEventLoopManager)
-            g_pEventLoopManager->removeTimer(recording->timer);
+        if (recording->timer && EventLoop::mgr())
+            EventLoop::mgr()->removeTimer(recording->timer);
         const bool failedExit = recording->exitCode.load() != 0;
         if ((!recordingOutputHasBytes(recording->outputPath) || failedExit) && recording->allowCompositorFallback && !recording->stopRequested && !sessionLocked()) {
             std::error_code ec;
@@ -1505,8 +1505,8 @@ void completeFinishingRawRecording() {
         return;
 
     auto recording = std::move(g_finishingRawRecording);
-    if (recording->timer && g_pEventLoopManager)
-        g_pEventLoopManager->removeTimer(recording->timer);
+    if (recording->timer && EventLoop::mgr())
+        EventLoop::mgr()->removeTimer(recording->timer);
     recording->timer.reset();
     if (recording->encoder)
         recording->encoder->joinIfFinished();
@@ -1544,19 +1544,19 @@ bool reapFinishingRawRecordingIfActive() {
 }
 
 void scheduleFinishingRawRecordingPoll() {
-    if (!g_finishingRawRecording || !g_pEventLoopManager)
+    if (!g_finishingRawRecording || !EventLoop::mgr())
         return;
 
-    g_finishingRawRecording->timer = makeShared<CEventLoopTimer>(
+    g_finishingRawRecording->timer = makeShared<EventLoop::CEventLoopTimer>(
         std::chrono::milliseconds(100),
-        [](SP<CEventLoopTimer> self, void*) {
+        [](SP<EventLoop::CEventLoopTimer> self, void*) {
             if (!g_finishingRawRecording || g_finishingRawRecording->timer.get() != self.get())
                 return;
             if (reapFinishingRawRecordingIfActive())
                 self->updateTimeout(std::chrono::milliseconds(100));
         },
         nullptr);
-    g_pEventLoopManager->addTimer(g_finishingRawRecording->timer);
+    EventLoop::mgr()->addTimer(g_finishingRawRecording->timer);
 }
 
 void showRecordingFinalizing(const CaptureDefaults& defaults, const std::filesystem::path& output) {
@@ -1569,14 +1569,14 @@ void showRecordingFinalizing(const CaptureDefaults& defaults, const std::filesys
 
 LaunchResult stopRecordingInternal(const std::string& reason, bool drain) {
     if (g_preparingEncoder) {
-        g_pEventLoopManager->removeTimer(g_preparingEncoder->timer);
+        EventLoop::mgr()->removeTimer(g_preparingEncoder->timer);
         g_preparingEncoder.reset();
         resetRecordingCaptureState();
         retireAudio();
         return {.success = true};
     }
     if (g_preparingAudioTimer) {
-        g_pEventLoopManager->removeTimer(g_preparingAudioTimer);
+        EventLoop::mgr()->removeTimer(g_preparingAudioTimer);
         g_preparingAudioTimer.reset(); g_audioPreparedOutput.reset(); retireAudio();
         return {.success = true};
     }
@@ -1604,10 +1604,10 @@ LaunchResult stopRecordingInternal(const std::string& reason, bool drain) {
     g_recordingStateServer.beginFinalizing();
     if (drain)
         showRecordingFinalizing(recording->request.defaults, recording->outputPath);
-    if (recording->timer && g_pEventLoopManager)
-        g_pEventLoopManager->removeTimer(recording->timer);
+    if (recording->timer && EventLoop::mgr())
+        EventLoop::mgr()->removeTimer(recording->timer);
     recording->timer.reset();
-    if (recording->encoder && drain && g_pEventLoopManager) {
+    if (recording->encoder && drain && EventLoop::mgr()) {
         const auto count = std::max<std::int64_t>(1, (Time::steadyNow() - recording->startedAt) / recording->interval);
         if (recording->encoder->timestamped())
             recording->encoder->finishAt(audio::monotonicUs() - recording->captureOriginUs);
@@ -1655,12 +1655,12 @@ void addPendingFrameRepeats(ActiveRecording& recording, int repeats) {
 }
 
 void scheduleGsrMonitorTimer(int maxSeconds) {
-    if (!g_gsrRecording || !g_pEventLoopManager)
+    if (!g_gsrRecording || !EventLoop::mgr())
         return;
 
-    g_gsrRecording->timer = makeShared<CEventLoopTimer>(
+    g_gsrRecording->timer = makeShared<EventLoop::CEventLoopTimer>(
         std::chrono::milliseconds(250),
-        [maxSeconds](SP<CEventLoopTimer> self, void*) {
+        [maxSeconds](SP<EventLoop::CEventLoopTimer> self, void*) {
             if (sessionLocked()) { stopRecordingForSessionLock(); }
             if (!g_gsrRecording || g_gsrRecording->timer.get() != self.get())
                 return;
@@ -1672,10 +1672,10 @@ void scheduleGsrMonitorTimer(int maxSeconds) {
             self->updateTimeout(std::chrono::milliseconds(250));
         },
         nullptr);
-    g_pEventLoopManager->addTimer(g_gsrRecording->timer);
+    EventLoop::mgr()->addTimer(g_gsrRecording->timer);
 }
 
-void captureRecordingTick(SP<CEventLoopTimer> self) {
+void captureRecordingTick(SP<EventLoop::CEventLoopTimer> self) {
     if (sessionLocked()) { stopRecordingForSessionLock(); return; }
     ScopedTiming timing("record.tick_total");
 
@@ -1768,20 +1768,20 @@ void captureRecordingTick(SP<CEventLoopTimer> self) {
 }
 
 void scheduleRecordingTimer() {
-    if (!g_recording || !g_pEventLoopManager)
+    if (!g_recording || !EventLoop::mgr())
         return;
 
     auto timeout = g_recording->nextFrameAt - Time::steadyNow();
     if (timeout < std::chrono::milliseconds(1))
         timeout = std::chrono::milliseconds(1);
 
-    g_recording->timer = makeShared<CEventLoopTimer>(
+    g_recording->timer = makeShared<EventLoop::CEventLoopTimer>(
         timeout,
-        [](SP<CEventLoopTimer> self, void*) {
+        [](SP<EventLoop::CEventLoopTimer> self, void*) {
             captureRecordingTick(self);
         },
         nullptr);
-    g_pEventLoopManager->addTimer(g_recording->timer);
+    EventLoop::mgr()->addTimer(g_recording->timer);
 }
 
 LaunchResult spawnGpuScreenRecorder(const RecordingRequest& request, const std::filesystem::path& outputPath, SupervisedProcess& process) {
@@ -2020,9 +2020,9 @@ LaunchResult startCompositorRecording(RecordingRequest request, bool allowGsrFal
         });
         pending->finished.store(true);
     });
-    pending->timer = makeShared<CEventLoopTimer>(std::chrono::milliseconds(20),
+    pending->timer = makeShared<EventLoop::CEventLoopTimer>(std::chrono::milliseconds(20),
         [request = std::move(request), frameRequest = std::move(frameRequest), preserveAlpha, width, height,
-         outputPath = *outputPath, allowGsrFallback](SP<CEventLoopTimer> self, void*) mutable {
+         outputPath = *outputPath, allowGsrFallback](SP<EventLoop::CEventLoopTimer> self, void*) mutable {
             if (sessionLocked()) { stopRecordingForSessionLock(); return; }
             if (!g_preparingEncoder || g_preparingEncoder->timer.get() != self.get()) return;
             if (!g_preparingEncoder->finished.load()) {
@@ -2030,7 +2030,7 @@ LaunchResult startCompositorRecording(RecordingRequest request, bool allowGsrFal
                 return;
             }
             auto pending = std::move(g_preparingEncoder);
-            g_pEventLoopManager->removeTimer(self);
+            EventLoop::mgr()->removeTimer(self);
             const auto result = beginCompositorEncoding(request, std::move(frameRequest), std::move(pending->codec),
                                                         preserveAlpha, width, height, outputPath);
             if (result.success) return;
@@ -2047,7 +2047,7 @@ LaunchResult startCompositorRecording(RecordingRequest request, bool allowGsrFal
             retireAudio();
             notifyRecording(result.error, NotificationLevel::Error, 7000);
         }, nullptr);
-    g_pEventLoopManager->addTimer(pending->timer);
+    EventLoop::mgr()->addTimer(pending->timer);
     return {.success = true};
 }
 
@@ -2119,7 +2119,7 @@ LaunchResult startRecordingFromRequestFile(const std::string& path, const std::s
     const bool rawBusy = reapFinishingRawRecordingIfActive();
     if (g_preparingAudioTimer || g_preparingEncoder || g_finishingAudio || g_recording || gsrBusy || rawBusy)
         return {.success = false, .error = "recording already active"};
-    if (!g_pEventLoopManager)
+    if (!EventLoop::mgr())
         return {.success = false, .error = "Hyprland event loop unavailable"};
 
     const auto requestJson = readPrivateRequestFile(path);
@@ -2157,18 +2157,18 @@ LaunchResult startRecordingFromRequestFile(const std::string& path, const std::s
         beginAudio(*request, *output);
         g_audioPreparedOutput = output;
         const auto deadline = Time::steadyNow() + std::chrono::seconds(5);
-        g_preparingAudioTimer = makeShared<CEventLoopTimer>(std::chrono::milliseconds(20), [request = *request, deadline](SP<CEventLoopTimer> self, void*) {
+        g_preparingAudioTimer = makeShared<EventLoop::CEventLoopTimer>(std::chrono::milliseconds(20), [request = *request, deadline](SP<EventLoop::CEventLoopTimer> self, void*) {
             if (sessionLocked()) { stopRecordingForSessionLock(); return; }
             pollAudioErrors(g_audio.get());
             if (g_audio && !g_audio->captureReady() && Time::steadyNow() < deadline) {
                 self->updateTimeout(std::chrono::milliseconds(20)); return;
             }
-            g_pEventLoopManager->removeTimer(g_preparingAudioTimer); g_preparingAudioTimer.reset();
+            EventLoop::mgr()->removeTimer(g_preparingAudioTimer); g_preparingAudioTimer.reset();
             const auto result = startRecordingBackends(request);
             g_audioPreparedOutput.reset();
             if (!result.success) notifyRecording(result.error, NotificationLevel::Error, 7000);
         }, nullptr);
-        g_pEventLoopManager->addTimer(g_preparingAudioTimer);
+        EventLoop::mgr()->addTimer(g_preparingAudioTimer);
         return {.success = true};
     }
     return startRecordingBackends(*request);
@@ -2226,16 +2226,16 @@ void shutdownRecording() {
         reapGsrRecordingIfExited();
     }
     if (g_finishingAudio) {
-        if (g_finishingAudio->timer && g_pEventLoopManager) g_pEventLoopManager->removeTimer(g_finishingAudio->timer);
+        if (g_finishingAudio->timer && EventLoop::mgr()) EventLoop::mgr()->removeTimer(g_finishingAudio->timer);
         g_finishingAudio.reset();
     }
-    if (g_retiredAudioTimer && g_pEventLoopManager) g_pEventLoopManager->removeTimer(g_retiredAudioTimer);
+    if (g_retiredAudioTimer && EventLoop::mgr()) EventLoop::mgr()->removeTimer(g_retiredAudioTimer);
     g_retiredAudioTimer.reset();
     g_retiredAudio.clear();
     if (g_finishingRawRecording) {
         auto recording = std::move(g_finishingRawRecording);
-        if (recording->timer && g_pEventLoopManager)
-            g_pEventLoopManager->removeTimer(recording->timer);
+        if (recording->timer && EventLoop::mgr())
+            EventLoop::mgr()->removeTimer(recording->timer);
         recording->timer.reset();
         if (recording->encoder)
             recording->encoder->stopAndJoin(false);

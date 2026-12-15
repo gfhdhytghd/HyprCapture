@@ -42,7 +42,7 @@ struct Renderer {
         return true;
     }
 } renderer;
-auto* g_pHyprRenderer = &renderer;
+namespace Render { auto* renderer() { return &::renderer; } }
 #include "plugin/capture_render.inc"
 
 int main() {

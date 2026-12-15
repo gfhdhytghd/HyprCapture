@@ -14,7 +14,7 @@ assert 'installOverlayLayerRule();' in reload[1], 'no-animation rule lost after 
 assert 'g_configReloadListeners.reset();' in main, 'reload callbacks survive plugin exit'
 # All native standalone render entries must select isolated scene resources.
 assert '#include "plugin/capture_render.inc"' in artifact
-assert not re.search(r'g_pHyprRenderer->begin(?:FullFake)?Render\(', artifact), 'capture bypasses isolated render entry'
+assert not re.search(r'Render::renderer\(\)->begin(?:FullFake)?Render\(', artifact), 'capture bypasses isolated render entry'
 assert artifact.count('beginCaptureRender(') == 7, 'monitor/cursor/window/matte/recording-cursor/real-background route missing'
 # Both CPU artifact publication and the recording framebuffer must reject the
 # provisional raw prepass when the compositor did not expose a blur-only draw.

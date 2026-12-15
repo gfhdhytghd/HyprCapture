@@ -85,7 +85,7 @@ void onSessionLock() {
 } // namespace
 
 void initializeSessionLock() {
-    if (!g_pSessionLockManager || !g_pCompositor)
+    if (!SessionLock::mgr() || !Core::compositor())
         throw std::runtime_error("HyprCapture requires session lock management");
     generation = std::chrono::steady_clock::now().time_since_epoch().count();
     socketPath = sessionLockSocketPath();
@@ -103,12 +103,12 @@ void initializeSessionLock() {
         throw std::runtime_error("HyprCapture lock socket bind failed");
     }
     if (chmod(socketPath.c_str(), 0600) == 0 && listen(listenFd, 16) == 0)
-        acceptSource = wl_event_loop_add_fd(g_pCompositor->m_wlEventLoop, listenFd, WL_EVENT_READABLE, acceptHelpers, nullptr);
+        acceptSource = wl_event_loop_add_fd(Core::compositor()->m_wlEventLoop, listenFd, WL_EVENT_READABLE, acceptHelpers, nullptr);
     if (!acceptSource) {
         shutdownSessionLock();
         throw std::runtime_error("HyprCapture lock socket watch failed");
     }
-    lockListener = g_pSessionLockManager->m_events.lock.listen(onSessionLock);
+    lockListener = SessionLock::mgr()->m_events.lock.listen(onSessionLock);
 }
 
 std::string sessionLockGeneration() {

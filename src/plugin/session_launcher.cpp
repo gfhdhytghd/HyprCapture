@@ -11,9 +11,9 @@
 #include "shared/protocol.hpp"
 #include "shared/trusted_path.hpp"
 
-#include <hyprland/src/managers/input/InputManager.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
+#include <hyprland/src/input/InputManager.hpp>
+#include <hyprland/src/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/eventLoop/EventLoopTimer.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
 
 #include <algorithm>
@@ -45,7 +45,7 @@ struct CaptureControl {
     CaptureSession session;
 };
 std::vector<CaptureControl> captureControlChannels;
-SP<CEventLoopTimer> captureCleanupTimer;
+SP<EventLoop::CEventLoopTimer> captureCleanupTimer;
 std::string activeShotSocket;
 SessionStartupChannel* activeShotChannel = nullptr;
 
@@ -59,22 +59,22 @@ void pruneCaptureChannels() {
 }
 
 void stopCaptureCleanupTimer() {
-    if (captureCleanupTimer && g_pEventLoopManager)
-        g_pEventLoopManager->removeTimer(captureCleanupTimer);
+    if (captureCleanupTimer && EventLoop::mgr())
+        EventLoop::mgr()->removeTimer(captureCleanupTimer);
     captureCleanupTimer.reset();
 }
 
 void scheduleCaptureCleanup() {
-    if (captureCleanupTimer || !g_pEventLoopManager) return;
+    if (captureCleanupTimer || !EventLoop::mgr()) return;
     constexpr auto interval = std::chrono::seconds(1);
-    captureCleanupTimer = makeShared<CEventLoopTimer>(interval, [=](SP<CEventLoopTimer> self, void*) {
+    captureCleanupTimer = makeShared<EventLoop::CEventLoopTimer>(interval, [=](SP<EventLoop::CEventLoopTimer> self, void*) {
         pruneCaptureChannels();
         if (captureControlChannels.empty())
             stopCaptureCleanupTimer();
         else
             self->updateTimeout(interval);
     }, nullptr);
-    g_pEventLoopManager->addTimer(captureCleanupTimer);
+    EventLoop::mgr()->addTimer(captureCleanupTimer);
 }
 
 constexpr int EXEC_FAILURE_PIPE_TIMEOUT_MS = 2000;
@@ -107,9 +107,9 @@ std::string resolvedThumbnailMonitor(const std::string& selector) {
         }
     }
 
-    if (!g_pInputManager)
+    if (!Input::mgr())
         return selector;
-    const auto cursor = g_pInputManager->getMouseCoordsInternal();
+    const auto cursor = Input::mgr()->getMouseCoordsInternal();
     if (!std::isfinite(cursor.x) || !std::isfinite(cursor.y))
         return selector;
     const auto monitor = State::monitorState()->query().vec(cursor).run();

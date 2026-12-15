@@ -36,7 +36,7 @@ struct ScrollSession {
   Time::steady_tp lastDelivered = Time::steadyNow(), lastMovement = Time::steadyNow();
   std::unique_ptr<WindowStreamSender> sender;
   WindowStreamPboReadbackState pbo;
-  SP<CEventLoopTimer> timer;
+  SP<EventLoop::CEventLoopTimer> timer;
   CHyprSignalListener axis, motion, button, unmap;
   std::uint64_t sequence = 0;
   bool active = false, baseline = false, released = false, replaying = false,
@@ -87,13 +87,13 @@ void stopScrollSession() {
     wl_event_source_remove(s->controlSource);
   if (s->control >= 0)
     close(s->control);
-  if (s->timer && g_pEventLoopManager)
-    g_pEventLoopManager->removeTimer(s->timer);
+  if (s->timer && EventLoop::mgr())
+    EventLoop::mgr()->removeTimer(s->timer);
   s->timer.reset();
   if (s->sender)
     s->sender->stop();
-  if (g_pHyprOpenGL) {
-    g_pHyprOpenGL->makeEGLCurrent();
+  if (Render::GL::gl()) {
+    Render::GL::gl()->makeEGLCurrent();
     resetWindowStreamPboReadback(s->pbo);
   }
 }
@@ -134,31 +134,31 @@ void scrollDeliver(ScrollSession &s, const ScrollInput &input) {
   }
   s.inputRoot = window->wlSurface()->resource();
   s.inputSurface = surface;
-  const bool positionPointer = !input.native || g_pSeatManager->m_state.pointerFocus != surface;
+  const bool positionPointer = !input.native || Seat::mgr()->m_state.pointerFocus != surface;
   if (positionPointer) {
-    g_pSeatManager->setPointerFocus(surface, local);
-    g_pSeatManager->sendPointerMotion(input.event.timeMs, local);
+    Seat::mgr()->setPointerFocus(surface, local);
+    Seat::mgr()->sendPointerMotion(input.event.timeMs, local);
     // GTK 3 flushes either pointer motion or scroll data for a wl_pointer.frame.
     // Finish positioning first so a FINGER axis in the same frame is not lost.
-    g_pSeatManager->sendPointerFrame();
+    Seat::mgr()->sendPointerFrame();
   }
   if (input.native) {
     // Re-enter the native path exactly once, preserving per-device factors,
     // wheel v120 accumulation, application overrides and natural scrolling.
     s.replaying = true;
-    const bool layer = g_pInputManager->m_lastFocusOnLS;
-    g_pInputManager->m_lastFocusOnLS = false;
-    g_pInputManager->onMouseWheel(input.event, input.pointer);
+    const bool layer = Input::mgr()->m_lastFocusOnLS;
+    Input::mgr()->m_lastFocusOnLS = false;
+    Input::mgr()->onMouseWheel(input.event, input.pointer);
     // Live events already have a device frame boundary. Flushing here splits
     // the two axis-stop events of a touchpad gesture and breaks Chrome's fling.
-    g_pInputManager->m_lastFocusOnLS = layer;
+    Input::mgr()->m_lastFocusOnLS = layer;
     s.replaying = false;
   } else {
-    g_pSeatManager->sendPointerAxis(
+    Seat::mgr()->sendPointerAxis(
         input.event.timeMs, WL_POINTER_AXIS_VERTICAL_SCROLL, input.event.delta,
         input.event.deltaDiscrete / 120, input.event.deltaDiscrete,
         input.event.source, input.event.relativeDirection);
-    g_pSeatManager->sendPointerFrame();
+    Seat::mgr()->sendPointerFrame();
   }
   // Stamp only input which was actually forwarded. Browser-generated momentum
   // has no new event; its pixel motion is handled by the tracker's velocity.
@@ -329,7 +329,7 @@ int scrollControlReadable(int fd, uint32_t mask, void *data) {
   }
   return 0;
 }
-void scrollTick(SP<CEventLoopTimer> timer) {
+void scrollTick(SP<EventLoop::CEventLoopTimer> timer) {
   if (sessionLocked()) { stopScrollSession(); return; }
   auto *s = g_scrollSession.get();
   if (!s || s->timer != timer)
@@ -380,7 +380,7 @@ void scrollTick(SP<CEventLoopTimer> timer) {
       s->pacing.delivered(s->sequence+2,input.event.delta,finger);
       if (input.event.delta) s->lastDelivered = Time::steadyNow();
     }
-    if (nativeFrame) g_pInputManager->onPointerFrame();
+    if (nativeFrame) Input::mgr()->onPointerFrame();
     s->draining = s->draining && !s->pending.empty();
   }
   if (s->draining && !s->paced) {
@@ -394,7 +394,7 @@ void scrollTick(SP<CEventLoopTimer> timer) {
       nativeFrame = nativeFrame || input.native;
       scrollNotify(*s, {{"event", "motion"}, {"delta", input.event.delta}});
     }
-    if (nativeFrame) g_pInputManager->onPointerFrame();
+    if (nativeFrame) Input::mgr()->onPointerFrame();
     s->draining = !s->pending.empty();
   }
   // Offscreen reads intentionally suppress presentation feedback. A client
@@ -407,7 +407,7 @@ void scrollTick(SP<CEventLoopTimer> timer) {
         surface->frame(Time::steadyNow());
       }, nullptr);
   }
-  g_pHyprOpenGL->makeEGLCurrent();
+  Render::GL::gl()->makeEGLCurrent();
   GLint previousPack = 0, previousRead = 0, previousAlignment = 0;
   glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previousPack);
   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousRead);
@@ -543,7 +543,7 @@ LaunchResult startScrollSessionFromRequestFile(const std::string &path) {
   ScopedTiming timing("scroll.request_setup");
   if (sessionLocked()) return {.success = false, .error = "session locked"};
   const auto raw = readPrivateRequestFile(path);
-  if (!raw || g_scrollSession || !g_pEventLoopManager || !g_pSeatManager)
+  if (!raw || g_scrollSession || !EventLoop::mgr() || !Seat::mgr())
     return {.success = false, .error = "scroll session unavailable"};
   const auto j = Json::parse(*raw, nullptr, false);
   if (!j.is_object())
@@ -608,11 +608,11 @@ LaunchResult startScrollSessionFromRequestFile(const std::string &path) {
     s->owner = cred.pid;
     s->sender = std::make_unique<WindowStreamSender>(
         WindowStreamSenderConfig{.socketPath = frames});
-    s->timer = makeShared<CEventLoopTimer>(
+    s->timer = makeShared<EventLoop::CEventLoopTimer>(
         std::chrono::milliseconds(33),
-        [](SP<CEventLoopTimer> t, void *) { scrollTick(t); }, nullptr);
+        [](SP<EventLoop::CEventLoopTimer> t, void *) { scrollTick(t); }, nullptr);
     s->controlSource =
-        wl_event_loop_add_fd(g_pCompositor->m_wlEventLoop, s->control,
+        wl_event_loop_add_fd(Core::compositor()->m_wlEventLoop, s->control,
                              WL_EVENT_READABLE, scrollControlReadable, s.get());
     if (!s->controlSource)
       throw std::runtime_error("control watch");
@@ -630,7 +630,7 @@ LaunchResult startScrollSessionFromRequestFile(const std::string &path) {
           // Re-hit-test the annotation layer before a later click.
           if (ptr->active && !ptr->replaying && !ptr->failed) {
             ptr->refocusing = true;
-            g_pInputManager->simulateMouseMovement();
+            Input::mgr()->simulateMouseMovement();
             ptr->refocusing = false;
           }
         });
@@ -638,12 +638,12 @@ LaunchResult startScrollSessionFromRequestFile(const std::string &path) {
         [ptr](Vector2D, Event::SCallbackInfo &info) {
           if (sessionLocked()) return;
           if (!ptr->active || ptr->replaying || ptr->refocusing || ptr->failed ||
-              ptr->paused || g_pInputManager->hasHeldButtons())
+              ptr->paused || Input::mgr()->hasHeldButtons())
             return;
           const auto previousSurface = ptr->inputSurface.lock();
-          if (!previousSurface || g_pSeatManager->m_state.pointerFocus != previousSurface)
+          if (!previousSurface || Seat::mgr()->m_state.pointerFocus != previousSurface)
             return;
-          const auto point = g_pInputManager->getMouseCoordsInternal();
+          const auto point = Input::mgr()->getMouseCoordsInternal();
           if (!scrollContains(ptr->target, {point.x, point.y, .01, .01})) return;
           for (const auto &r : ptr->excluded)
             if (scrollContains(r, {point.x, point.y, .01, .01})) return;
@@ -654,17 +654,17 @@ LaunchResult startScrollSessionFromRequestFile(const std::string &path) {
           const auto surface = Desktop::viewState()->hitTest().windowSurfaceAt(point, window, local);
           if (surface != previousSurface) return;
           info.cancelled = true;
-          g_pSeatManager->sendPointerMotion(Time::millis(Time::steadyNow()), local);
-          g_pSeatManager->sendPointerFrame();
+          Seat::mgr()->sendPointerMotion(Time::millis(Time::steadyNow()), local);
+          Seat::mgr()->sendPointerFrame();
         });
     s->axis = Event::bus()->m_events.input.mouse.axis.listen(
         [ptr](IPointer::SAxisEvent e, Event::SCallbackInfo &info) {
           if (sessionLocked()) return;
           if (ptr->replaying || ptr->failed || ptr->paused ||
-              (g_pInputManager->getModsFromAllKBs() & Input::HL_MODIFIER_CTRL) ||
-              g_pInputManager->hasHeldButtons())
+              (Input::mgr()->getModsFromAllKBs() & Input::HL_MODIFIER_CTRL) ||
+              Input::mgr()->hasHeldButtons())
             return;
-          const auto point = g_pInputManager->getMouseCoordsInternal();
+          const auto point = Input::mgr()->getMouseCoordsInternal();
           if (!scrollContains(ptr->target, {point.x, point.y, .01, .01}))
             return;
           for (const auto &r : ptr->excluded)
@@ -677,7 +677,7 @@ LaunchResult startScrollSessionFromRequestFile(const std::string &path) {
           scrollInput(*ptr, {.event = e,
                              .position = point,
                              .native = true,
-                             .pointer = g_pSeatManager->m_mouse.lock()});
+                             .pointer = Seat::mgr()->m_mouse.lock()});
         });
   } catch (const std::exception &e) {
     if (s->controlSource)
@@ -688,7 +688,7 @@ LaunchResult startScrollSessionFromRequestFile(const std::string &path) {
             .error = std::string("scroll session: ") + e.what()};
   }
   g_scrollSession = std::move(s);
-  g_pEventLoopManager->addTimer(g_scrollSession->timer);
+  EventLoop::mgr()->addTimer(g_scrollSession->timer);
   return {.success = true};
 }
 LaunchResult stopScrollSessionFromRequestFile(const std::string &path) {
