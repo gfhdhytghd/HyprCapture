@@ -30,3 +30,17 @@ assert recording.index('compositeRecordingCursor(') > recording.index('composite
 assert 'readback.cursorImage = std::move(state.cursorImages[source]);' in artifact, 'cursor layer not paired with its PBO frame'
 assert 'if (options.includeCursor && !options.deferCursor)' in artifact, 'deferred cursor rendered twice'
 print('PASS deferred cursor placement and readback pairing')
+
+# XWayland must bypass the Wayland-only hit tester on both scroll input paths.
+scroll = (root / 'src/plugin/scroll_session.inc').read_text()
+resolver = re.search(r'static SP<CWLSurfaceResource>\s+scrollSurfaceAt\(.*?\n\}', scroll, re.S)
+assert resolver, 'scroll input has no shared XWayland-safe surface resolver'
+assert 'if (window->backend().isX11())' in resolver[0]
+assert 'window->wlSurface() ? window->wlSurface()->resource() : nullptr' in resolver[0]
+assert 'surfaceLocalToBuffer(' in resolver[0] and 'IGeometric::GEOMETRIC_CURRENT' in resolver[0]
+assert scroll.count('.windowSurfaceAt(') == resolver[0].count('.windowSurfaceAt(') == 1
+assert 'scrollSurfaceAt(input.position, window, local)' in scroll
+assert 'scrollSurfaceAt(point, window, local)' in scroll
+deliver = scroll[scroll.index('void scrollDeliver('):scroll.index('void scrollInput(')]
+assert re.search(r'if \(!surface \|\| !window->wlSurface\(\)\)\s*\{\s*s.failed = true;\s*return;', deliver)
+print('PASS XWayland-safe scroll surface wiring and missing-root guard')

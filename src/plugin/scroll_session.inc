@@ -113,6 +113,15 @@ bool scrollTargetAlive(ScrollSession &s) {
   }
   return scrollContains(monitorRect(s.monitor), s.target);
 }
+static SP<CWLSurfaceResource>
+scrollSurfaceAt(const Vector2D &pos, const PHLWINDOW &window, Vector2D &local) {
+  if (window->backend().isX11()) {
+    local = window->backend().surfaceLocalToBuffer(
+        pos - window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT));
+    return window->wlSurface() ? window->wlSurface()->resource() : nullptr;
+  }
+  return Desktop::viewState()->hitTest().windowSurfaceAt(pos, window, local);
+}
 void scrollDeliver(ScrollSession &s, const ScrollInput &input) {
   if (sessionLocked()) return;
   auto window = s.window
@@ -126,9 +135,8 @@ void scrollDeliver(ScrollSession &s, const ScrollInput &input) {
     return;
   }
   Vector2D local;
-  auto surface = Desktop::viewState()->hitTest().windowSurfaceAt(input.position,
-                                                                 window, local);
-  if (!surface) {
+  auto surface = scrollSurfaceAt(input.position, window, local);
+  if (!surface || !window->wlSurface()) {
     s.failed = true;
     return;
   }
@@ -651,7 +659,7 @@ LaunchResult startScrollSessionFromRequestFile(const std::string &path) {
               point, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);
           if (!isLiveWindowCaptureTarget(window)) return;
           Vector2D local;
-          const auto surface = Desktop::viewState()->hitTest().windowSurfaceAt(point, window, local);
+          const auto surface = scrollSurfaceAt(point, window, local);
           if (surface != previousSurface) return;
           info.cancelled = true;
           Seat::mgr()->sendPointerMotion(Time::millis(Time::steadyNow()), local);
