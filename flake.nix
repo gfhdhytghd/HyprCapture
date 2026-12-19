@@ -2,7 +2,7 @@
   description = "HyprCapture, a Hyprland screenshot and recording plugin";
 
   inputs = {
-    hyprland.url = "github:hyprwm/Hyprland/7648e2ed31588680d6c67a75ce7127e0df674995";
+    hyprland.url = "github:hyprwm/Hyprland/d709fb08229598b992fdaf579a249ea408ea47df";
     nixpkgs.follows = "hyprland/nixpkgs";
     systems.follows = "hyprland/systems";
   };
