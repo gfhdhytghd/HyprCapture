@@ -142,7 +142,7 @@ void scrollDeliver(ScrollSession &s, const ScrollInput &input) {
   }
   s.inputRoot = window->wlSurface()->resource();
   s.inputSurface = surface;
-  const bool positionPointer = !input.native || Seat::mgr()->m_state.pointerFocus != surface;
+  const bool positionPointer = !input.native || Seat::mgr()->state().pointerFocus != surface;
   if (positionPointer) {
     Seat::mgr()->setPointerFocus(surface, local);
     Seat::mgr()->sendPointerMotion(input.event.timeMs, local);
@@ -649,7 +649,7 @@ LaunchResult startScrollSessionFromRequestFile(const std::string &path) {
               ptr->paused || Input::mgr()->hasHeldButtons())
             return;
           const auto previousSurface = ptr->inputSurface.lock();
-          if (!previousSurface || Seat::mgr()->m_state.pointerFocus != previousSurface)
+          if (!previousSurface || Seat::mgr()->state().pointerFocus != previousSurface)
             return;
           const auto point = Input::mgr()->getMouseCoordsInternal();
           if (!scrollContains(ptr->target, {point.x, point.y, .01, .01})) return;
