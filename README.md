@@ -208,7 +208,7 @@ The example below pins the supported Hyprland development revision. Add HyprCapt
 ```nix
 {
   inputs = {
-    hyprland.url = "github:hyprwm/Hyprland/4e734b41349341dd8453834a1dcd5ce7406e2129";
+    hyprland.url = "github:hyprwm/Hyprland/9c78b84e74d768ab96da086ee959a875d1803374";
     hyprcapture = {
       url = "github:gfhdhytghd/HyprCapture/hyprland-master";
       inputs.hyprland.follows = "hyprland";
