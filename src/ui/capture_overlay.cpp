@@ -3281,9 +3281,13 @@ void CaptureOverlay::updateHdrEditBackdrop() {
     if (!baseOnly && (!needsComposite || (!m_hdrEditPreviewDirty && m_hdrCompositeBaseKey == baseKey))) return;
     if (m_hdrEditPreviewBusy) return;
     m_hdrEditPreviewBusy = true;
-    float reference = 203;
+    // Each artifact carries its own buffer's reference white (80 for FP16 SDR,
+    // the HDR reference otherwise); the PQ preview targets the HDR output.
+    const MonitorArtifact* referenceArtifact = nullptr;
     for (const auto& artifact : m_monitorArtifacts)
-        if (!artifact.hdrImage.isNull()) { reference = artifact.referenceNits; break; }
+        if (!artifact.hdrImage.isNull() && (!referenceArtifact || (artifact.hdrActive && !referenceArtifact->hdrActive)))
+            referenceArtifact = &artifact;
+    const float reference = referenceArtifact ? referenceArtifact->referenceNits : 203;
     std::function<HdrAnnotationPreview()> render;
     if (baseOnly) {
         // Immutable captured background: no ink snapshot and no per-stroke

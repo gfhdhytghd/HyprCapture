@@ -1,7 +1,8 @@
 # HyprCapture
 
 > [!IMPORTANT]
-> This is the `hyprland-master` branch for Hyprland's development `main` (`hyprwm/Hyprland`); `flake.lock` pins the adapted commit (`6cea1c900016`).
+> This is the `my-hyprland-master` branch for the [gfhdhytghd/Hyprland](https://github.com/gfhdhytghd/Hyprland) fork's `main` (with its aquamarine fork); `flake.lock` pins the adapted commit (`109a4a15c336`).
+> Use `hyprland-master` for official Hyprland `main`.
 > Use HyprCapture's `master` branch with the latest official Hyprland release for the stable setup.
 > The compositor and plugin must come from the same Hyprland revision; the plugin refuses to load when its headers do not match the running compositor.
 
@@ -158,14 +159,15 @@ hyprpm enable hyprcapture
 hyprpm reload
 ```
 
-`hyprpm add` builds `master`, which targets the official release. If you run Hyprland built from `main`, or the [gfhdhytghd/Hyprland](https://github.com/gfhdhytghd/Hyprland) fork that follows `main`, add the `hyprland-master` branch instead:
+`hyprpm add` builds `master`, which targets the official release. If you run Hyprland built from official `main`, add the `hyprland-master` branch instead; if you run the [gfhdhytghd/Hyprland](https://github.com/gfhdhytghd/Hyprland) fork, add `my-hyprland-master`:
 
 ```sh
 hyprpm remove https://github.com/gfhdhytghd/HyprCapture
-hyprpm add https://github.com/gfhdhytghd/HyprCapture origin/hyprland-master
+hyprpm add https://github.com/gfhdhytghd/HyprCapture origin/hyprland-master     # official Hyprland main
+hyprpm add https://github.com/gfhdhytghd/HyprCapture origin/my-hyprland-master  # gfhdhytghd/Hyprland fork
 ```
 
-The revision argument stays with the repository, so `hyprpm update` keeps following `hyprland-master`.
+Add only one of the two. The revision argument stays with the repository, so `hyprpm update` keeps following the branch you added.
 
 If you use Hyprland's permission system, first add the `hyprpm` permission shown in [Install with `hyprpm`](#install-with-hyprpm). The manifest builds the plugin and installs `hyprcapture-ui` to `~/.local/bin`; no separate manual helper installation is needed.
 
@@ -208,9 +210,9 @@ The example below pins the supported Hyprland development revision. Add HyprCapt
 ```nix
 {
   inputs = {
-    hyprland.url = "github:hyprwm/Hyprland/f8f9425637746880df0a23662c4d892e9ed86c6e";
+    hyprland.url = "github:gfhdhytghd/Hyprland/109a4a15c3365705c602f8b900a9eee30dd7b84c";
     hyprcapture = {
-      url = "github:gfhdhytghd/HyprCapture/hyprland-master";
+      url = "github:gfhdhytghd/HyprCapture/my-hyprland-master";
       inputs.hyprland.follows = "hyprland";
     };
   };

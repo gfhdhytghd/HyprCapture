@@ -116,8 +116,12 @@ using Render::RPT_EXPORT;
 using Render::eRenderPassMode;
 using Json = nlohmann::ordered_json;
 
-int sdrWhiteNits(const Monitor::CMonitor& monitor) {
-    return monitor.m_sdrMaxLuminance;
+float sdrWhiteNits(const NColorManagement::PImageDescription& description) {
+    if (!description)
+        return SDR_REF_LUMINANCE;
+
+    const auto reference = description->value().luminances.reference;
+    return reference > 0 && reference <= static_cast<std::uint32_t>(HDR_MAX_LUMINANCE) ? static_cast<float>(reference) : SDR_REF_LUMINANCE;
 }
 
 Render::CRenderContext& renderContext() {
@@ -1468,7 +1472,7 @@ RgbaReadback readRgbaFramebufferRegion(CFramebuffer& framebuffer, int cropX, int
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, previousReadFramebuffer);
                 return {};
             }
-            readback.referenceNits = g_captureMonitor ? std::clamp(sdrWhiteNits(*g_captureMonitor), 1, 10000) : 80.0F;
+            readback.referenceNits = sdrWhiteNits(framebuffer.imageDescription());
             readback.linear.assign(region.outputBytes, 0);
             std::vector<std::uint16_t> source;
             if (!canReadDirectly) source.resize(region.sourceBytes);
@@ -1921,7 +1925,7 @@ SP<CFramebuffer> resolveSdrFramebuffer(CFramebuffer& source, const PHLMONITOR& m
     const auto tf = description->value().transferFunction;
     using namespace NColorManagement;
     if (tf != CM_TRANSFER_FUNCTION_EXT_LINEAR && tf != CM_TRANSFER_FUNCTION_LINEAR && tf != CM_TRANSFER_FUNCTION_SRGB &&
-        tf != CM_TRANSFER_FUNCTION_EXT_SRGB && tf != CM_TRANSFER_FUNCTION_GAMMA22 && tf != CM_TRANSFER_FUNCTION_GAMMA28 && tf != CM_TRANSFER_FUNCTION_ST2084_PQ)
+        tf != CM_TRANSFER_FUNCTION_GAMMA22 && tf != CM_TRANSFER_FUNCTION_GAMMA28 && tf != CM_TRANSFER_FUNCTION_ST2084_PQ)
         return {};
 
     // Full-fake rendering uses the monitor's work space, independently of the
@@ -1978,7 +1982,7 @@ SP<CFramebuffer> resolveSdrFramebuffer(CFramebuffer& source, const PHLMONITOR& m
     const GLfloat matrix[]{mat[0][0], mat[1][0], mat[2][0], mat[0][1], mat[1][1], mat[2][1], mat[0][2], mat[1][2], mat[2][2]};
     const bool linearHdr = tf == CM_TRANSFER_FUNCTION_EXT_LINEAR;
     const bool pq = tf == CM_TRANSFER_FUNCTION_ST2084_PQ;
-    const float white = std::max(1, sdrWhiteNits(*monitor));
+    const float white = sdrWhiteNits(description);
     const float black = linearHdr ? std::max(0.0F, monitor->m_sdrMinLuminance) / color::scRgbNits : 0.0F;
     glUseProgram(g_sdrResolveProgram); glBindVertexArray(g_sdrResolveVao);
     glUniform1i(glGetUniformLocation(g_sdrResolveProgram, "sourceImage"), 0);
@@ -3996,7 +4000,7 @@ CaptureSession captureCompositorArtifacts(const CaptureDefaults& defaults, bool 
             continue;
         MonitorInfo info;
         info.artifactFormat = linearCaptureFor(monitor) ? "rgba16f-linear-srgb" : "rgba8";
-        info.artifactReferenceNits = std::clamp(sdrWhiteNits(*monitor), 1, 10000);
+        info.artifactReferenceNits = sdrWhiteNits(monitor->workBufferImageDescription());
         info.hdrCapable = monitor->supportsHDR() || monitor->inHDR();
         info.hdrActive = monitor->inHDR();
         info.name = monitor->m_name;
@@ -4080,7 +4084,7 @@ CaptureSession captureCompositorArtifacts(const CaptureDefaults& defaults, bool 
         } else if (isScrollingTiledWindow(window))
             info.selectionClipGeometry = monitorRect(monitor);
         info.artifactFormat = linearCaptureFor(monitor) ? "rgba16f-linear-srgb" : "rgba8";
-        info.artifactReferenceNits = std::clamp(sdrWhiteNits(*monitor), 1, 10000);
+        info.artifactReferenceNits = sdrWhiteNits(monitor->workBufferImageDescription());
         info.title = boundedString(window->metadata().title(), MAX_WINDOW_METADATA_BYTES);
         info.appClass = boundedString(window->metadata().appID(), MAX_WINDOW_METADATA_BYTES);
         info.focused = window == Desktop::focusState()->window();
@@ -4226,7 +4230,7 @@ LaunchResult captureWindowArtifactFromRequestFile(const std::string& path) {
 
     WindowInfo info;
     info.artifactFormat = linearCaptureFor(monitor) ? "rgba16f-linear-srgb" : "rgba8";
-    info.artifactReferenceNits = std::clamp(sdrWhiteNits(*monitor), 1, 10000);
+    info.artifactReferenceNits = sdrWhiteNits(monitor->workBufferImageDescription());
     info.address = "0x" + pointerId(window.get());
     info.title = boundedString(window->metadata().title(), MAX_WINDOW_METADATA_BYTES);
     info.appClass = boundedString(window->metadata().appID(), MAX_WINDOW_METADATA_BYTES);
