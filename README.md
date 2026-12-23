@@ -1,7 +1,7 @@
 # HyprCapture
 
 > [!IMPORTANT]
-> This is the `my-hyprland-master` branch for the [gfhdhytghd/Hyprland](https://github.com/gfhdhytghd/Hyprland) fork's `main` (with its aquamarine fork); `flake.lock` pins the adapted commit (`109a4a15c336`).
+> This is the `my-hyprland-master` branch for the [gfhdhytghd/Hyprland](https://github.com/gfhdhytghd/Hyprland) fork's `main` (with its aquamarine fork); `flake.lock` pins the adapted commit (`8f8aee2b240b`).
 > Use `hyprland-master` for official Hyprland `main`.
 > Use HyprCapture's `master` branch with the latest official Hyprland release for the stable setup.
 > The compositor and plugin must come from the same Hyprland revision; the plugin refuses to load when its headers do not match the running compositor.
@@ -210,7 +210,7 @@ The example below pins the supported Hyprland development revision. Add HyprCapt
 ```nix
 {
   inputs = {
-    hyprland.url = "github:gfhdhytghd/Hyprland/109a4a15c3365705c602f8b900a9eee30dd7b84c";
+    hyprland.url = "github:gfhdhytghd/Hyprland/8f8aee2b240b834b1609742d7fa3470d6c74f89c";
     hyprcapture = {
       url = "github:gfhdhytghd/HyprCapture/my-hyprland-master";
       inputs.hyprland.follows = "hyprland";

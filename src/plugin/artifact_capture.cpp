@@ -46,7 +46,9 @@
 #include <hyprland/src/input/InputManager.hpp>
 #include <hyprland/src/fullscreen/FullscreenController.hpp>
 #include <hyprland/src/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/output/MonitorColorController.hpp>
 #include <hyprland/src/pointer/PointerManager.hpp>
+#include <hyprland/src/pointer/cursor/CursorVisibilityController.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/desktop/state/ViewState.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
@@ -153,11 +155,15 @@ struct LinearMonitorScope {
 
 // Hardware CTM is an output optimization. Offscreen captures need shader CM
 // into their own color space, independent of the display's KMS transform.
+// The fork's shaders are bypassed by m_noShaderCM; m_noShaderCTM only tracks
+// whether the output CTM needs restoring.
 struct CaptureColorScope {
     PHLMONITOR monitor;
     bool previous;
-    CaptureColorScope(const PHLMONITOR& m) : monitor(m), previous(m->m_noShaderCTM) { monitor->m_noShaderCTM = false; }
-    ~CaptureColorScope() { monitor->m_noShaderCTM = previous; }
+    CaptureColorScope(const PHLMONITOR& m) : monitor(m), previous(m->m_colorController->noShaderCM()) {
+        monitor->m_colorController->m_noShaderCM = false;
+    }
+    ~CaptureColorScope() { monitor->m_colorController->m_noShaderCM = previous; }
 };
 
 struct RgbaReadback {
@@ -2262,7 +2268,7 @@ struct RecordingCursorRenderData {
 };
 
 std::optional<RecordingCursorRenderData> currentRecordingCursor(const CBox& target, double scale, bool requirePointerInside) {
-    if (!Pointer::mgr() || !Render::renderer()->shouldRenderCursor())
+    if (!Pointer::mgr() || !Pointer::Cursor::visibility()->shouldRender())
         return std::nullopt;
     const auto position = Pointer::mgr()->position();
     const auto hotspot = Pointer::mgr()->hotspot();
@@ -3075,7 +3081,7 @@ bool shouldCaptureWindow(const PHLWINDOW& window) {
         return false;
 
     if (Render::renderer())
-        return Render::renderer()->shouldRenderWindow(window);
+        return window->presentation().visible();
 
     return (window->m_state & Desktop::View::WINDOW_STATE_PINNED) || window->m_workspace->visible();
 }
