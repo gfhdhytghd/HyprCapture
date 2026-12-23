@@ -158,14 +158,15 @@ hyprpm enable hyprcapture
 hyprpm reload
 ```
 
-`hyprpm add` builds `master`, which targets the official release. If you run Hyprland built from `main`, or the [gfhdhytghd/Hyprland](https://github.com/gfhdhytghd/Hyprland) fork that follows `main`, add the `hyprland-master` branch instead:
+`hyprpm add` builds `master`, which targets the official release. If you run Hyprland built from official `main`, add the `hyprland-master` branch instead; if you run the [gfhdhytghd/Hyprland](https://github.com/gfhdhytghd/Hyprland) fork, add `my-hyprland-master`:
 
 ```sh
 hyprpm remove https://github.com/gfhdhytghd/HyprCapture
-hyprpm add https://github.com/gfhdhytghd/HyprCapture origin/hyprland-master
+hyprpm add https://github.com/gfhdhytghd/HyprCapture origin/hyprland-master     # official Hyprland main
+hyprpm add https://github.com/gfhdhytghd/HyprCapture origin/my-hyprland-master  # gfhdhytghd/Hyprland fork
 ```
 
-The revision argument stays with the repository, so `hyprpm update` keeps following `hyprland-master`.
+Add only one of the two. The revision argument stays with the repository, so `hyprpm update` keeps following the branch you added.
 
 If you use Hyprland's permission system, first add the `hyprpm` permission shown in [Install with `hyprpm`](#install-with-hyprpm). The manifest builds the plugin and installs `hyprcapture-ui` to `~/.local/bin`; no separate manual helper installation is needed.
 
