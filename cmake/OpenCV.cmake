@@ -36,6 +36,8 @@ function(hyprcapture_build_opencv)
   set(WITH_PNG OFF)
   set(WITH_TIFF OFF)
   set(WITH_WEBP OFF)
+  # Only text drawing uses HarfBuzz. OpenCV 5.1 accepts raster APIs older than 14.2 but cannot compile against them.
+  set(WITH_HARFBUZZ OFF)
   FetchContent_GetProperties(hyprcapture_opencv)
   if(NOT hyprcapture_opencv_POPULATED)
     FetchContent_Populate(hyprcapture_opencv)
