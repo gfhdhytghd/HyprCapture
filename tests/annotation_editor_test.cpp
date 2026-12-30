@@ -116,6 +116,14 @@ void defaults() {
 }
 }
 
+// Native arrows would take a style-dependent strip of the field; the edit may only lose the frame and padding, and the
+// widest value must still fit. Qt 6.12 insets the edit by the style-sheet frame, so exact width equality is too strict.
+static bool spinBoxFitsValue(QSpinBox* spin) {
+    auto* edit = spin->findChild<QLineEdit*>();
+    const QString widest = spin->prefix() + QString::number(spin->maximum()) + spin->suffix();
+    return edit && spin->width() - edit->width() <= 8 && edit->fontMetrics().horizontalAdvance(widest) <= edit->contentsRect().width();
+}
+
 class AnnotationEditorTest final : public QObject {
     Q_OBJECT
   private slots:
@@ -752,7 +760,7 @@ class AnnotationEditorTest final : public QObject {
         auto* plus = editor.findChild<QToolButton*>("annotationWidthIncrease");
         QVERIFY(spin && minus && plus);
         // No native arrows beside the custom -/+ buttons, and the value has room to render.
-        QCOMPARE(spin->findChild<QLineEdit*>()->width(), spin->width());
+        QVERIFY(spinBoxFitsValue(spin));
         spin->setValue(4);
         QTest::mouseClick(plus, Qt::LeftButton); QCOMPARE(spin->value(), 5);
         QTest::mouseClick(minus, Qt::LeftButton); QCOMPARE(spin->value(), 4);
@@ -789,7 +797,7 @@ class AnnotationEditorTest final : public QObject {
         QVERIFY(panel->findChildren<QLabel*>().isEmpty());
         QCOMPARE(font->height(), size->height());
         QCOMPARE(color->height(), size->height());
-        QCOMPARE(size->findChild<QLineEdit*>()->width(), size->width());
+        QVERIFY(spinBoxFitsValue(size));
         auto* controls = editor.findChild<QWidget*>("annotationTextControls");
         QVERIFY(controls && controls->isVisible());
         QCOMPARE(controls->parentWidget(), &editor);
